@@ -23,7 +23,7 @@ Remove it once Cursor ships native OSC 7501.
 
 ## Pi OSC 7577 extension
 
-Pi emits OSC 7501 natively, but not OSC 7577. Without a live `#{pane_resume_command}`, a finished Pi pane loses its idle glyph in tmux and disappears from `murmur` and `tsesh` as soon as vtmux clears `done`/`error` on focus.
+Pi emits OSC 7501 natively, but not OSC 7577. Without a live `#{pane_resume_command}`, a finished Pi pane loses its idle glyph in tmux and disappears from `murmur` and `muster` as soon as vtmux clears `done`/`error` on focus.
 
 [`pi/osc7577.ts`](../pi/osc7577.ts) signs and writes `argv=["pi","--session",<file>]` plus session cwd to `/dev/tty` on `session_start` and clears it on `session_shutdown` (not on `/reload`). No-op without `$OSC7577_TOKEN` or for ephemeral sessions.
 

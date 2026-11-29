@@ -101,7 +101,7 @@ check "every example is what the entry builders write" "$rebuilt" ""
 check "codex/config.toml runs no notify line" \
 	"$(grep -cE '^[[:space:]]*notify[[:space:]]*=.*murmur' "$root/codex/config.toml" || true)" 0
 for entry in "${examples[@]}"; do
-	check "README links ${entry%%:*}" "$(grep -c "(${entry%%:*})" "$root/README.md")" 1
+	check "docs/harnesses.md links ${entry%%:*}" "$(grep -c "(../${entry%%:*})" "$root/docs/harnesses.md")" 1
 done
 
 # --- the inits ------------------------------------------------------------------

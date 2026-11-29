@@ -61,14 +61,14 @@ local function hasnt(s, pat) assert(not s:find(pat, 1, true), "unexpected " .. p
 local home = { session_id = "session:FRONT" }
 local remote = { session_id = "session:RFRONT", server = "me@beta" }
 
-case("tsesh_open: floating layer in active window", home, function() end, function(ok, err, l)
-	assert(ok, err); has(l, "call:session.new_layer"); has(l, '"session_id":"session:FRONT"'); has(l, '"tsesh"') end, nil, "tsesh_open")
-case("tsesh_agents: floating layer in agents mode", home, function() end, function(ok, err, l)
-	assert(ok, err); has(l, "call:session.new_layer"); has(l, '"agents"') end, nil, "tsesh_agents")
-case("tsesh_open: remote ctx uses home CLI", remote, function() fake.sessions = { { session_id = "session:HOME1" } } end, function(ok, err, l)
-	assert(ok, err); has(l, "api call session.list"); has(l, "api call session.new_window"); has(l, "queue:session.select") end, nil, "tsesh_open")
-case("tsesh_open: no local session -> creates one", {}, function() end, function(ok, err, l)
-	assert(ok, err); has(l, "call:session.list"); has(l, "call:session.create"); has(l, "session:NEW") end, nil, "tsesh_open")
+case("muster_open: floating layer in active window", home, function() end, function(ok, err, l)
+	assert(ok, err); has(l, "call:session.new_layer"); has(l, '"session_id":"session:FRONT"'); has(l, '"muster"') end, nil, "muster_open")
+case("muster_agents: floating layer in agents mode", home, function() end, function(ok, err, l)
+	assert(ok, err); has(l, "call:session.new_layer"); has(l, '"agents"') end, nil, "muster_agents")
+case("muster_open: remote ctx uses home CLI", remote, function() fake.sessions = { { session_id = "session:HOME1" } } end, function(ok, err, l)
+	assert(ok, err); has(l, "api call session.list"); has(l, "api call session.new_window"); has(l, "queue:session.select") end, nil, "muster_open")
+case("muster_open: no local session -> creates one", {}, function() end, function(ok, err, l)
+	assert(ok, err); has(l, "call:session.list"); has(l, "call:session.create"); has(l, "session:NEW") end, nil, "muster_open")
 case("murmur_dash: floating layer in active window", home, function() end, function(ok, err, l)
 	assert(ok, err); has(l, "call:session.new_layer"); has(l, '"label":"murmur dash"') end, nil, "murmur_dash")
 case("murmur_dash: remote ctx opens tab via home CLI", remote, function() fake.sessions = { { session_id = "session:HOME1" } } end, function(ok, err, l)
@@ -84,14 +84,14 @@ end, function(ok, err, l)
 
 -- setup options
 case("setup: key and leader false binds nothing", home, function() end, function(ok, err)
-	assert(ok, err); assert(#binds == 0, table.concat(binds, ",")) end, { key = false, leader = false }, "tsesh_open")
+	assert(ok, err); assert(#binds == 0, table.concat(binds, ",")) end, { key = false, leader = false }, "muster_open")
 case("setup: defaults bind cmd+j and cmd+b leader", home, function() end, function(ok, err)
 	assert(ok, err)
 	local b = table.concat(binds, ",")
-	has(b, "cmd+j=tsesh_agents"); has(b, "mu_crew_leader/s=tsesh_open"); has(b, "mu_crew_leader/a=tsesh_agents")
+	has(b, "cmd+j=muster_agents"); has(b, "mu_crew_leader/s=muster_open"); has(b, "mu_crew_leader/a=muster_agents")
 	has(b, "mu_crew_leader/shift+g=murmur_dash"); has(b, "mu_crew_leader/shift+t=session_name_from_cwd")
 	has(b, "cmd+b=client.mode.enter")
-end, nil, "tsesh_open")
+end, nil, "muster_open")
 
 local function with_env(env, dirs, f)
 	local go, oo = os.getenv, io.open
@@ -110,17 +110,17 @@ local function with_env(env, dirs, f)
 end
 local SYS = ":/usr/bin:/bin:/usr/sbin:/sbin"
 local E = { HOME = "/h", MISE_DATA_DIR = "/m", ASDF_DATA_DIR = "/a" }
-with_env(E, { ["/h/.local/share/mise/shims"] = 1, ["/m/shims"] = 1, ["/a/shims"] = 1, ["/h/.asdf/shims"] = 1, ["/h/.volta/bin"] = 1, ["/h/.tmux/plugins/tmux-session-picker/bin"] = 1 }, function()
-case("setup: default PATH adds existing shim and tsesh dirs", remote, function() fake.sessions = { { session_id = "session:HOME1" } } end, function(ok, err)
-	assert(ok, err); assert(fake.rex_path == "/h/.local/bin:/opt/homebrew/bin:/usr/local/bin:/h/.local/share/mise/shims:/m/shims:/a/shims:/h/.asdf/shims:/h/.volta/bin:/h/.tmux/plugins/tmux-session-picker/bin" .. SYS, fake.rex_path) end, nil, "tsesh_open")
+with_env(E, { ["/h/.local/share/mise/shims"] = 1, ["/m/shims"] = 1, ["/a/shims"] = 1, ["/h/.asdf/shims"] = 1, ["/h/.volta/bin"] = 1 }, function()
+case("setup: default PATH adds existing shim dirs (not the TPM plugin dir)", remote, function() fake.sessions = { { session_id = "session:HOME1" } } end, function(ok, err)
+	assert(ok, err); assert(fake.rex_path == "/h/.local/bin:/opt/homebrew/bin:/usr/local/bin:/h/.local/share/mise/shims:/m/shims:/a/shims:/h/.asdf/shims:/h/.volta/bin" .. SYS, fake.rex_path) end, nil, "muster_open")
 end)
 case("setup: explicit path and custom binaries", remote, function() fake.sessions = { { session_id = "session:HOME1" } } end, function(ok, err)
 	assert(ok, err); assert(fake.rex_argv == "/opt/r/rex"); assert(fake.rex_path == "/a:/b" .. SYS, fake.rex_path) end,
-	{ path = { "/a", "/b" }, rex = "/opt/r/rex" }, "tsesh_open")
+	{ path = { "/a", "/b" }, rex = "/opt/r/rex" }, "muster_open")
 
 if live then
 case("srv/real CLI: session.list on this Mac", remote, function() fake.real_cli = true end, function(ok, err, l)
-	assert(ok, err); has(l, "api call session.list") end, nil, "tsesh_open")
+	assert(ok, err); has(l, "api call session.list") end, nil, "muster_open")
 end
 
 return table.concat(results, "\n")

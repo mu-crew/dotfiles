@@ -1,6 +1,6 @@
 # tmux
 
-`tmux/mu-crew.conf` wires `mu`, `murmur`, `mule`, `muzzle` and `tsesh` into tmux without touching your theme or status-line layout. Source it from `~/.tmux.conf` (before TPM, so tsesh binds the forwarded session keys once):
+`tmux/mu-crew.conf` wires `mu`, `murmur`, `mule`, `muzzle` and `muster` into tmux without touching your theme or status-line layout. Source it from `~/.tmux.conf` before TPM runs, so muster's TPM plugin (`set -g @plugin 'mu-crew/muster'`) binds the forwarded session keys once. Install `murmur` and `muster` with `npm install -g @mu-crew/murmur @mu-crew/muster` first (see the [README](../README.md#install)):
 
 ```tmux
 source-file ~/.local/share/mu-crew-dotfiles/tmux/mu-crew.conf
@@ -18,7 +18,7 @@ Each part is on by default. Set its flag to `off` before sourcing to skip it; so
 | Flag | Part |
 | --- | --- |
 | `@mu_crew_keys` | `C-m` / `G` / `u` |
-| `@mu_crew_session_keys` | Forwarding `s` / `a` / `g` / `T` to tsesh |
+| `@mu_crew_session_keys` | Forwarding `s` / `a` / `g` / `T` to muster's `@muster_key_*` options |
 | `@mu_crew_pane_border` | Pane border format |
 | `@mu_crew_probes` | Poller probes; `none` runs no poller (see [Poller and probes](#poller-and-probes)) |
 
@@ -39,9 +39,9 @@ Under the prefix. Set an option before sourcing to move a key, or `none` to leav
 | Key | Does | Option |
 | --- | --- | --- |
 | `C-m` | Toggle murmur's side panel in this window | `@mu_crew_key_sidepanel` |
-| `G` | Toggle `murmur dash` (open if none runs, or return) | `@mu_crew_key_dash` |
+| `G` | Open `murmur dash --popup` in a 90% popup (murmur 3.1.2+) | `@mu_crew_key_dash` |
 | `u` | Toggle between a workspace session and its mu workstream (`mu-<name>`) | `@mu_crew_key_workstream` |
-| `s` / `a` / `g` / `T` | [tsesh](https://github.com/mu-crew/tmux-session-picker): session picker, agents view, last session, session at pane cwd | `@mu_crew_key_session_{pick,agents,last,root}` |
+| `s` / `a` / `g` / `T` | [muster](https://github.com/mu-crew/muster) (bound by its TPM plugin, not by this repo): session picker, agents view, last session, session at pane cwd. `none` forwards as empty, which leaves the key unbound | `@mu_crew_key_session_{pick,agents,last,root}` |
 
 Most terminals send the same code for `C-m` and Enter, so `prefix Enter` opens the side panel too.
 
@@ -62,11 +62,11 @@ Read through `#{E:...}` so embedded colours apply. They set no background, so th
 | `@mu_crew_uptime` | Compact system uptime | `@mu_crew_uptime_*` |
 | `@mu_crew_host_color` | This host's accent hex (value, not a format): `#[bg=#{@mu_crew_host_color}]` | set once at source time |
 
-vtmux also exposes `#{session_program_state}` for session pickers like [tsesh](https://github.com/mu-crew/tmux-session-picker).
+vtmux also exposes `#{session_program_state}` for session pickers like [muster](https://github.com/mu-crew/muster).
 
 ## Glyphs and colours
 
-Defaults are Nerd Font glyphs matching `murmur dash`, with Catppuccin Mocha colours. Set `@mu_crew_ascii 1` before sourcing for ASCII fallbacks (`x ! + > - c ai`).
+Defaults are Nerd Font glyphs matching `murmur dash`, with Catppuccin Mocha colours. Set `@mu_crew_ascii 1` before sourcing for ASCII fallbacks (`x e ! + > ~ - c ai`).
 
 | State | Glyph | Codepoint |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ set -ag status-right '#{E:@mu_crew_mem_pill} #{E:@mu_crew_cpu_pill} #{E:@mu_crew
 
 - **Intervals** (`@mu_crew_<probe>_interval` in seconds): defaults are `10` for `murmur_remote`, `5` for `memory`, `cpu`, `muzzle`, and `60` for `uptime`.
 - **Thresholds**: `@mu_crew_mem_min`, `@mu_crew_cpu_min` (%), `@mu_crew_uptime_min` (seconds) hide formats below the value. Colours: `@mu_crew_c_{mem,cpu,uptime}`.
-- **Backends**: Linux memory reads `/proc/meminfo`, macOS reads `vm_stat` + `memory_pressure`; CPU reads `/proc/stat` on Linux and `top` on macOS; `muzzle` runs `muzzle status --json` (muzzle >= 0.2.3 for slow counts).
+- **Backends**: Linux memory reads `/proc/meminfo`, macOS reads `vm_stat` + `memory_pressure`; CPU reads `/proc/stat` on Linux and `host_statistics` (no child process) on macOS; `muzzle` runs `muzzle status --json` (muzzle >= 0.2.3 for slow counts).
 - **Lifecycle**: PID file is keyed by tmux socket path; the loop exits when the server stops. Run `tmux/scripts/mu-crew-poller --once` for one-shot debugging.
 
 ## Why the pill costs nothing

@@ -27,7 +27,7 @@ bind() {
 	[ -n "$k" ] && [ "$k" != none ] && tmux bind-key "$@"
 }
 
-# The agents view (prefix a) is bound by tsesh; see @mu_crew_key_session_agents.
+# The agents view (prefix a) is bound by muster; see @mu_crew_key_session_agents.
 
 # run-shell does not export $TMUX_PANE, and murmur sidepanel needs it to find
 # the window. #{pane_id} is minted by tmux (%N), so it is safe on a sh line.

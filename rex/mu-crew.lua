@@ -1,5 +1,5 @@
 -- mu-crew for Rex: tmux-matching bindings under a one-shot leader (`cmd+b`)
--- plus `cmd+j` for the floating tsesh agent picker. Nothing happens until
+-- plus `cmd+j` for the floating muster agent picker. Nothing happens until
 -- setup is called:
 --
 --   package.path = os.getenv("HOME") .. "/.local/share/mu-crew-dotfiles/rex/?.lua;" .. package.path
@@ -11,7 +11,7 @@
 local M = {}
 
 -- Set by setup.
-local path, murmur, rex_cli, tsesh_cli
+local path, murmur, rex_cli, muster_cli
 
 local function show(session_id, window_id)
 	rex.client.queue("session.select", { session_id = session_id, window_id = window_id })
@@ -66,9 +66,9 @@ local function local_session(job)
 	return list.sessions and list.sessions[1] and list.sessions[1].session_id
 end
 
--- Open tsesh in a centered floating Rex layer (like tmux display-popup -E).
+-- Open muster in a centered floating Rex layer (like tmux display-popup -E).
 -- Exits and closes the layer automatically when the user picks or cancels.
-local tsesh_cmd = [[
+local muster_cmd = [[
 export PATH="$0"
 if [ -n "$2" ]; then
   exec "$1" pick-and-connect --mode "$2"
@@ -77,17 +77,17 @@ else
 fi
 ]]
 
-local function open_tsesh(ctx, mode)
+local function open_muster(ctx, mode)
 	local job = { server = ctx.server, session_id = ctx.session_id, deadline = os.time() + 28 }
 	local layout = rex.layout.block({
 		flavor = "com.superlogical.terminal.shell",
-		options = { command = { "/bin/sh", "-c", tsesh_cmd, path, tsesh_cli, mode or "" } },
+		options = { command = { "/bin/sh", "-c", muster_cmd, path, muster_cli, mode or "" } },
 	})
 	local session = local_session(job)
 	if not session then
 		local s, err = call_local(job, "session.create", {
-			label = "tsesh",
-			initial_windows = { { window_label = "tsesh", layout = layout } },
+			label = "muster",
+			initial_windows = { { window_label = "muster", layout = layout } },
 		})
 		if type(s) ~= "table" then
 			error("new session: " .. tostring(err), 0)
@@ -105,12 +105,12 @@ local function open_tsesh(ctx, mode)
 			return
 		end
 		if err and tostring(err):find("out of time", 1, true) then
-			error("tsesh layer: " .. tostring(err), 0)
+			error("muster layer: " .. tostring(err), 0)
 		end
 	end
 	local w, err = call_local(job, "session.new_window", {
 		session_id = session,
-		window_label = "tsesh",
+		window_label = "muster",
 		focus = true,
 		layout = layout,
 	})
@@ -120,12 +120,12 @@ local function open_tsesh(ctx, mode)
 	show(session, w.window_id)
 end
 
-local function run_tsesh(ctx)
-	return open_tsesh(ctx, nil)
+local function run_muster(ctx)
+	return open_muster(ctx, nil)
 end
 
-local function run_tsesh_agents(ctx)
-	return open_tsesh(ctx, "agents")
+local function run_muster_agents(ctx)
+	return open_muster(ctx, "agents")
 end
 
 local dash_cmd = [[
@@ -225,7 +225,6 @@ local function default_path()
 	end
 	shims[#shims + 1] = home .. "/.asdf/shims"
 	shims[#shims + 1] = home .. "/.volta/bin"
-	shims[#shims + 1] = home .. "/.tmux/plugins/tmux-session-picker/bin"
 	for _, d in ipairs(shims) do
 		if is_dir(d) then
 			dirs[#dirs + 1] = d
@@ -235,17 +234,17 @@ local function default_path()
 end
 
 -- opts (every field optional):
---   key        direct key for tsesh_agents (default "cmd+j"); false or "" binds none
+--   key        direct key for muster_agents (default "cmd+j"); false or "" binds none
 --   leader     leader prefix for tmux-matching chords (default "cmd+b"); false or "" disables
---              the leader mode (s=tsesh_open, a=tsesh_agents, G=murmur_dash,
+--              the leader mode (s=muster_open, a=muster_agents, G=murmur_dash,
 --              T=session_name_from_cwd). Leaves ctrl+b free for tmux panes inside Rex.
---   tsesh_key  optional direct key for tsesh_open (default false)
+--   muster_key optional direct key for muster_open (default false)
 --   dash_key   optional direct key for murmur_dash (default false)
 --   rename_key optional direct key for session_name_from_cwd (default false)
---   path       directories to find murmur, rex and tsesh in, a list or ":" string
+--   path       directories to find murmur, rex and muster in, a list or ":" string
 --   murmur     murmur command, a name on path or an absolute path (default "murmur")
 --   rex        rex command, likewise (default "rex")
---   tsesh      tsesh command, likewise (default "tsesh")
+--   muster     muster command, likewise (default "muster")
 function M.setup(opts)
 	opts = opts or {}
 	local dirs = opts.path or default_path()
@@ -255,21 +254,21 @@ function M.setup(opts)
 	path = dirs .. ":/usr/bin:/bin:/usr/sbin:/sbin"
 	murmur = opts.murmur or "murmur"
 	rex_cli = opts.rex or "rex"
-	tsesh_cli = opts.tsesh or "tsesh"
+	muster_cli = opts.muster or "muster"
 
 	rex.action({
-		name = "tsesh_open",
-		title = "Open Session Picker (tsesh)",
-		description = "Open tsesh in a floating Rex pane for sessions, projects, and agents.",
-		keywords = "tsesh session project picker switch tmux rex",
-		run = run_tsesh,
+		name = "muster_open",
+		title = "Open Session Picker (muster)",
+		description = "Open muster in a floating Rex pane for sessions, projects, and agents.",
+		keywords = "muster session project picker switch tmux rex",
+		run = run_muster,
 	})
 	rex.action({
-		name = "tsesh_agents",
-		title = "Open Agent Picker (tsesh)",
-		description = "Open tsesh in agents mode in a floating Rex pane.",
-		keywords = "tsesh agent picker jump switch murmur tmux rex",
-		run = run_tsesh_agents,
+		name = "muster_agents",
+		title = "Open Agent Picker (muster)",
+		description = "Open muster in agents mode in a floating Rex pane.",
+		keywords = "muster agent picker jump switch murmur tmux rex",
+		run = run_muster_agents,
 	})
 	rex.action({
 		name = "murmur_dash",
@@ -296,8 +295,8 @@ function M.setup(opts)
 		end
 	end
 
-	bind_opt(opts.key, "cmd+j", "tsesh_agents")
-	bind_opt(opts.tsesh_key, false, "tsesh_open")
+	bind_opt(opts.key, "cmd+j", "muster_agents")
+	bind_opt(opts.muster_key, false, "muster_open")
 	bind_opt(opts.dash_key, false, "murmur_dash")
 	bind_opt(opts.rename_key, false, "session_name_from_cwd")
 
@@ -307,8 +306,8 @@ function M.setup(opts)
 	end
 	if leader and leader ~= "" then
 		rex.mode("mu_crew_leader", { exclusive = true })
-		rex.bind("mu_crew_leader/s", "tsesh_open")
-		rex.bind("mu_crew_leader/a", "tsesh_agents")
+		rex.bind("mu_crew_leader/s", "muster_open")
+		rex.bind("mu_crew_leader/a", "muster_agents")
 		rex.bind("mu_crew_leader/shift+g", "murmur_dash")
 		rex.bind("mu_crew_leader/shift+t", "session_name_from_cwd")
 		rex.bind(leader, "client.mode.enter", { name = "mu_crew_leader", once = true })

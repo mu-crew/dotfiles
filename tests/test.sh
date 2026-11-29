@@ -57,14 +57,14 @@ wait_for "tmux list-keys -T prefix | grep -q mu-workstream-pick" || true
 # `list-keys -T prefix <key>` prints nothing on tmux 3.7; read the whole table.
 bound() { tmux list-keys -T prefix | grep -E "^bind-key +-T prefix $1 " || true; }
 check "mu-crew binds nothing on a" "$(bound a | wc -l | tr -d ' ')" 0
-check "agents key forwards to tsesh" "$(tmux show -gv @tsesh_key_agents)" a
+check "agents key forwards to muster" "$(tmux show -gv @muster_key_agents)" a
 check "workstream bound on u" "$(bound u | grep -c mu-workstream-pick)" 1
 tmux set -g @mu_crew_key_session_agents none
 tmux unbind-key -T prefix u
 tmux source-file "$root/tmux/mu-crew.conf"
 wait_for "tmux list-keys -T prefix | grep -q mu-workstream-pick" || true
 # BSD wc pads its count with spaces; trim it.
-check "none forwards as empty, so tsesh leaves the key unbound" "$(tmux show -gqv @tsesh_key_agents)" ""
+check "none forwards as empty, so muster leaves the key unbound" "$(tmux show -gqv @muster_key_agents)" ""
 check "other keys still bound" "$(bound u | grep -c mu-workstream-pick)" 1
 
 # --- part flags ---------------------------------------------------------------------
@@ -84,23 +84,23 @@ tmux set -g pane-border-format mine
 tmux source-file "$root/tmux/mu-crew.conf"
 check "pane border off leaves a user format alone" "$(tmux show -gv pane-border-format)" mine
 tmux set -g @mu_crew_session_keys off
-tmux set -g @tsesh_key_pick X
+tmux set -g @muster_key_pick X
 tmux source-file "$root/tmux/mu-crew.conf"
-check "session keys off leaves tsesh options alone" "$(tmux show -gv @tsesh_key_pick)" X
+check "session keys off leaves muster options alone" "$(tmux show -gv @muster_key_pick)" X
 for flag in keys pane_border session_keys; do tmux set -gu "@mu_crew_$flag"; done
 tmux set -gu pane-border-format
 tmux source-file "$root/tmux/mu-crew.conf"
 wait_for "tmux list-keys -T prefix | grep -q mu-workstream-pick" || true
 check "parts come back when the flags are cleared" \
-	"$(tmux list-keys -T prefix | grep -cE 'murmur|mu-workstream') $(tmux show -gv @tsesh_key_pick)$(tmux show -gv @tsesh_key_agents)" "3 sa"
+	"$(tmux list-keys -T prefix | grep -cE 'murmur|mu-workstream') $(tmux show -gv @muster_key_pick)$(tmux show -gv @muster_key_agents)" "3 sa"
 
-# --- tsesh key forwarding --------------------------------------------------------
-check "session keys forward to tsesh" \
-	"$(tmux show -gv @tsesh_key_pick) $(tmux show -gv @tsesh_key_agents) $(tmux show -gv @tsesh_key_last) $(tmux show -gv @tsesh_key_root)" "s a g T"
+# --- muster key forwarding --------------------------------------------------------
+check "session keys forward to muster" \
+	"$(tmux show -gv @muster_key_pick) $(tmux show -gv @muster_key_agents) $(tmux show -gv @muster_key_last) $(tmux show -gv @muster_key_root)" "s a g T"
 tmux set -g @mu_crew_key_session_last none
 tmux source-file "$root/tmux/mu-crew.conf"
-check "none forwards as empty, so tsesh leaves it unbound" "$(tmux show -gv @tsesh_key_last)" ""
-check "mu-crew binds no session key itself" "$(tmux list-keys -T prefix | grep -v mu-workstream-pick | grep -c tsesh)" 0
+check "none forwards as empty, so muster leaves it unbound" "$(tmux show -gv @muster_key_last)" ""
+check "mu-crew binds no session key itself" "$(tmux list-keys -T prefix | grep -v mu-workstream-pick | grep -c muster)" 0
 tmux set -gu @mu_crew_key_session_last
 
 # --- host color ---------------------------------------------------------------
