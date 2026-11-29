@@ -40,6 +40,12 @@ fake_murmur() {
 	chmod +x "$tmp/bin/murmur"
 }
 
+# A fake muster that records its arguments; `muster bind` is what binds keys.
+fake_muster() {
+	printf '#!/bin/sh\necho "$*" >>%s\n' "$tmp/muster.log" >"$tmp/bin/muster"
+	chmod +x "$tmp/bin/muster"
+}
+
 # run-shell in the config may still be running when source-file returns.
 wait_for() { # $1 = condition, $2 = tries of 0.1s (default 50)
 	for _ in $(seq "${2:-50}"); do
@@ -101,6 +107,21 @@ tmux set -g @mu_crew_key_session_last none
 tmux source-file "$root/tmux/mu-crew.conf"
 check "none forwards as empty, so muster leaves it unbound" "$(tmux show -gv @muster_key_last)" ""
 check "mu-crew binds no session key itself" "$(tmux list-keys -T prefix | grep -v mu-workstream-pick | grep -c muster)" 0
+
+# muster binds the forwarded keys through `muster bind`, once per source, and
+# not at all with session keys off.
+fake_muster
+: >"$tmp/muster.log"
+tmux source-file "$root/tmux/mu-crew.conf"
+wait_for "grep -q . '$tmp/muster.log'" || true
+check "mu-crew runs muster bind when session keys are on" "$(cat "$tmp/muster.log")" "bind"
+tmux set -g @mu_crew_session_keys off
+: >"$tmp/muster.log"
+tmux source-file "$root/tmux/mu-crew.conf"
+sleep 0.5
+check "mu-crew does not run muster bind with session keys off" "$(cat "$tmp/muster.log")" ""
+tmux set -gu @mu_crew_session_keys
+rm -f "$tmp/bin/muster"
 tmux set -gu @mu_crew_key_session_last
 
 # --- host color ---------------------------------------------------------------

@@ -5,7 +5,7 @@
 ## Requirements
 
 - Rex.app with **Remote Control** enabled in settings.
-- `muster` 3.0+ on `PATH`: `npm install -g @mu-crew/muster` (TPM is not needed for Rex, and its plugin directory is not on the default `path`).
+- `muster` 3.0+ on `PATH`: `npm install -g @mu-crew/muster` (Rex needs no TPM, and a TPM plugin directory is not on its default `path`).
 - `murmur` 3.1.2+ (`npm install -g @mu-crew/murmur`) for agent state, `murmur dash --popup` (the `murmur_dash` action), and cross-mux jumping.
 - `fzf` 0.46+, Python 3.11+ and `tmux` on `path` for muster itself.
 

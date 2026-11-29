@@ -1,6 +1,6 @@
 # tmux
 
-`tmux/mu-crew.conf` wires `mu`, `murmur`, `mule`, `muzzle` and `muster` into tmux without touching your theme or status-line layout. Source it from `~/.tmux.conf` before TPM runs, so muster's TPM plugin (`set -g @plugin 'mu-crew/muster'`) binds the forwarded session keys once. Install `murmur` and `muster` with `npm install -g @mu-crew/murmur @mu-crew/muster` first (see the [README](../README.md#install)):
+`tmux/mu-crew.conf` wires `mu`, `murmur`, `mule`, `muzzle` and `muster` into tmux without touching your theme or status-line layout. It forwards the session keys to muster and runs `muster bind` (muster 3.1+), which binds them once, so muster needs no TPM plugin. Install `murmur` and `muster` with `npm install -g @mu-crew/murmur @mu-crew/muster` first (see the [README](../README.md#install)):
 
 ```tmux
 source-file ~/.local/share/mu-crew-dotfiles/tmux/mu-crew.conf
@@ -41,7 +41,7 @@ Under the prefix. Set an option before sourcing to move a key, or `none` to leav
 | `C-m` | Toggle murmur's side panel in this window | `@mu_crew_key_sidepanel` |
 | `G` | Open `murmur dash --popup` in a 90% popup (murmur 3.1.2+) | `@mu_crew_key_dash` |
 | `u` | Toggle between a workspace session and its mu workstream (`mu-<name>`) | `@mu_crew_key_workstream` |
-| `s` / `a` / `g` / `T` | [muster](https://github.com/mu-crew/muster) (bound by its TPM plugin, not by this repo): session picker, agents view, last session, session at pane cwd. `none` forwards as empty, which leaves the key unbound | `@mu_crew_key_session_{pick,agents,last,root}` |
+| `s` / `a` / `g` / `T` | [muster](https://github.com/mu-crew/muster) (bound by `muster bind`, which `mu-crew.conf` runs, not by this repo): session picker, agents view, last session, session at pane cwd. `none` forwards as empty, which leaves the key unbound | `@mu_crew_key_session_{pick,agents,last,root}` |
 
 Most terminals send the same code for `C-m` and Enter, so `prefix Enter` opens the side panel too.
 

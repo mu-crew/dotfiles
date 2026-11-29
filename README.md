@@ -9,7 +9,7 @@ It adds wiring, not a theme. Your status line, colours and other keys stay yours
 - **vtmux >= 3.8-rc3** (with `set -s vtmux-program-status on` and `set -s vtmux-program-resume on`) or **Rex**, for live OSC 7501/7577 state and native focus clearing.
   - Vanilla tmux 3.8 works with reduced functionality (no live glyphs; `crashed` dead panes still work). Stay on murmur 2.x (`release/2.x`) for vanilla tmux.
 - **murmur 3.0+** for keys, the status pill, and multi-machine counts (without it, keys report it missing and the pill stays empty). **murmur 3.1.2+** for the `G` dash popup and Rex `murmur_dash`, which run `murmur dash --popup`.
-- **[muster](https://github.com/mu-crew/muster) 3.0+** for the session and agent pickers (`prefix s` / `a` / `g` / `T` in tmux, `cmd+j` and `cmd+b s` / `a` in Rex). It needs tmux 3.2+, fzf 0.46+ and Python 3.11+ itself.
+- **[muster](https://github.com/mu-crew/muster) 3.1+** for the session and agent pickers (`prefix s` / `a` / `g` / `T` in tmux, `cmd+j` and `cmd+b s` / `a` in Rex). It needs tmux 3.2+, fzf 0.46+ and Python 3.11+ itself.
 - **Nerd Font** for default glyphs (or set `@mu_crew_ascii 1`), **fzf** for the workstream picker (`u`), **Python 3.11+** for the poller and Cursor bridge.
 
 ## Install
@@ -29,7 +29,7 @@ It adds wiring, not a theme. Your status line, colours and other keys stay yours
 
 3. Wire your multiplexer.
 
-**tmux** (`~/.tmux.conf`). With vtmux, turn on program status and resume. `mu-crew.conf` must be sourced **before** TPM runs, because it sets the `@muster_key_*` options that muster's TPM plugin reads when it binds `s` / `a` / `g` / `T`:
+**tmux** (`~/.tmux.conf`). With vtmux, turn on program status and resume. `mu-crew.conf` forwards the session keys to muster and runs `muster bind`, which binds `s` / `a` / `g` / `T`, so there is no muster plugin to install:
 
 ```tmux
 set -s vtmux-program-status on
@@ -40,14 +40,9 @@ source-file ~/.local/share/mu-crew-dotfiles/tmux/mu-crew.conf
 set -ag status-right '#{E:@mu_crew_pill}'
 set -g window-status-format ' #I #W#{E:@mu_crew_window_glyph} '
 set -g window-status-current-format ' #I #W#{E:@mu_crew_window_glyph} '
-
-# TPM last: muster's plugin binds the session keys.
-set -g @plugin 'tmux-plugins/tpm'
-set -g @plugin 'mu-crew/muster'
-run '~/.tmux/plugins/tpm/tpm'
 ```
 
-The npm install above is what puts `muster` on `PATH` for Rex and scripts; the TPM plugin only binds the keys (it runs the `muster` inside the plugin directory). Without TPM, add `run-shell ~/path/to/muster/muster.tmux` after the `source-file` line instead.
+The npm install above puts `muster` on `PATH` for Rex, scripts and `muster bind`, so `npm update -g @mu-crew/muster` is the only update step. Do not also load muster's TPM plugin. To bind the keys yourself (with TPM or `run-shell "muster bind"`), set `@mu_crew_session_keys off`.
 
 **Rex** (`~/.config/rex/init.lua`; no TPM involved, only the npm-installed `murmur`, `muster` and `rex` on `PATH`, see [`docs/rex.md`](docs/rex.md)):
 
