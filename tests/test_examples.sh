@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# The harness hook examples (claude/, codex/, cursor/, muse/) against what
-# `murmur init`, `mu init` and `muzzle init` write into an empty home, and into
-# the directories CLAUDE_CONFIG_DIR and CODEX_HOME move Claude Code's and codex's
-# configs to.
+# Check the harness hook examples against the entry builders and the mu hooks
+# that `mu init` writes into an empty home and into relocated config directories.
 # Run: tests/test_examples.sh (tests/test.sh runs it too)
 #
-# The inits come from PATH, or from MURMUR_CMD, MU_CMD and MUZZLE_CMD (an
-# executable path each, such as a checkout's dist/cli.js or target/debug/muzzle).
-# A CLI on PATH too old to write hook entries skips the comparison, with a SKIP
-# line (tests/test.sh repeats it last), or fails when REQUIRE_INITS is set; one
-# named through its variable must work, or the test fails.
+# Set MU_CMD to test a specific executable, such as a checkout's dist/cli.js.
+# A missing or older mu on PATH skips the live comparison unless REQUIRE_INITS
+# is set. An executable named through MU_CMD must work.
+# The muzzle comparison runs when a hook-writing muzzle is on PATH or named
+# through MUZZLE_CMD. An executable named through MUZZLE_CMD must work.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 fail=0
-trap 'rm -rf "$tmp"; exit $fail' EXIT
+trap 'rm -rf "$tmp"' EXIT
 
 check() {
 	if [[ $2 == "$3" ]]; then
@@ -26,7 +24,7 @@ check() {
 	fi
 }
 
-# example file -> where the inits write it, relative to the home directory.
+# Example file -> where mu init writes it, relative to the home directory.
 examples=(
 	"claude/settings.json:.claude/settings.json"
 	"codex/hooks.json:.codex/hooks.json"
@@ -34,68 +32,85 @@ examples=(
 	"muse/settings.json:.config/muse/settings.json"
 )
 
-# --- the examples against the entry builders ------------------------------------
-# Needs no CLI. Each example is rebuilt from the three inits' entry tables:
-# murmur's HOOK_TARGETS (src/hook-install.ts), mu's muHandler and
-# STOP_HOOK_TIMEOUT_S (src/mu-init.ts) and muzzle's TARGETS (src/init/plan.rs),
-# appended in the order the inits run into an empty home. It must equal the
-# example, key order included, so a dropped or added event, a changed timeout,
-# matcher or field, or a reordered handler shows up here. Change this table with
-# those, and the comparison against the inits below catches the table drifting.
-rebuilt=$(python3 -I - "$root" <<'PY'
-import json, sys
-root = sys.argv[1]
-# path, murmur's harness name, flat shape, murmur's events, its async events,
-# mu's stop event (None: no mu hook), muzzle's event, matcher, command, extras.
+# Rebuild each complete example from its bridge, mu, and muzzle entries. Save
+# the mu and muzzle configs separately for the live comparisons.
+rebuilt=$(python3 -I - "$root" "$tmp/expected" "$tmp/expected-muzzle" <<'PYBLOCK'
+import json
+from pathlib import Path
+import sys
+
+root, expected, expected_muzzle = map(Path, sys.argv[1:])
+expected.mkdir()
+expected_muzzle.mkdir()
+# Example, harness, Stop event, and muzzle event, matcher, command, extra fields.
 targets = [
-    ("claude/settings.json", "claude", False,
-     ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification",
-      "Stop", "StopFailure", "SessionEnd"], [],
-     "Stop", ("PreToolUse", "Bash", "muzzle hook claude", {})),
-    ("codex/hooks.json", "codex", False,
-     ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop",
-      "Interrupt", "SessionEnd"], [],
-     "Stop", ("PreToolUse", "^Bash$", "muzzle hook codex",
-              {"statusMessage": "muzzle: matching the command"})),
-    ("cursor/hooks.json", "cursor-agent", True,
-     ["sessionStart", "beforeSubmitPrompt", "afterAgentResponse", "stop",
-      "sessionEnd"], [],
-     "stop", ("beforeShellExecution", None, "muzzle hook cursor", {})),
-    ("muse/settings.json", "muse", False,
-     ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop",
-      "StopFailure", "Interrupt", "SessionEnd"], ["Interrupt"],
-     None, ("PreToolUse", "bash", "muzzle hook claude", {})),
+    ("claude/settings.json", "claude", "Stop",
+     ("PreToolUse", "Bash", "muzzle hook claude", {})),
+    ("codex/hooks.json", "codex", "Stop",
+     ("PreToolUse", "^Bash$", "muzzle hook codex",
+      {"statusMessage": "muzzle: matching the command"})),
+    ("cursor/hooks.json", "cursor-agent", "stop",
+     ("preToolUse", "^Shell$", "muzzle hook cursor", {})),
+    ("muse/settings.json", "muse", "Stop",
+     ("PreToolUse", "bash", "muzzle hook claude", {})),
 ]
 STOP_HOOK_TIMEOUT_S = 600
-problems = []
-for path, h, flat, events, asyncs, stop, (z_event, z_matcher, z_command, z_extra) in targets:
-    def add(event, handler, matcher=None):
-        entry = handler if flat else {**({"matcher": matcher} if matcher else {}), "hooks": [handler]}
-        hooks.setdefault(event, []).append(entry)
-    root_obj = {"hooks": {}}
-    hooks = root_obj["hooks"]
-    # murmur init
-    for e in events:
-        c = f"murmur hook {h}"
-        add(e, {"command": c} if flat else
-            {"type": "command", "command": c, **({"async": True} if e in asyncs else {})})
+CURSOR_BRIDGE = "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
+MUSE_BRIDGE = "~/.local/share/mu-crew-dotfiles/muse/osc7501"
+
+def write_config(hooks, flat):
+    return {"hooks": hooks, "version": 1} if flat else {"hooks": hooks}
+
+def add(hooks, event, command, *, flat=False, matcher=None, **extras):
+    handler = {"command": command, **extras}
+    if not flat:
+        handler = {"type": "command", **handler}
+        handler = {**({"matcher": matcher} if matcher else {}), "hooks": [handler]}
+    elif matcher:
+        handler = {"matcher": matcher, **handler}
+    hooks.setdefault(event, []).append(handler)
+
+for path, harness, stop, (z_event, z_matcher, z_command, z_extra) in targets:
+    flat = harness == "cursor-agent"
+    mu = {}
+    command = (f"mu hook record {harness} || true" if harness == "muse" else
+               f"mu hook stop {harness} --timeout {STOP_HOOK_TIMEOUT_S} || true")
+    stop_extra = {"loop_limit": None} if flat else {}
+    add(mu, stop, command, flat=flat, timeout=STOP_HOOK_TIMEOUT_S, **stop_extra)
     if flat:
-        root_obj["version"] = 1
-    # mu init
-    if stop:
-        c = f"mu hook stop {h} --timeout {STOP_HOOK_TIMEOUT_S} || true"
-        add(stop, {"command": c, "timeout": STOP_HOOK_TIMEOUT_S, "loop_limit": None} if flat else
-            {"type": "command", "command": c, "timeout": STOP_HOOK_TIMEOUT_S})
-    # muzzle init
-    add(z_event, {"command": z_command} if flat else
-        {"type": "command", "command": z_command, **z_extra}, z_matcher)
-    example = json.load(open(f"{root}/{path}"))
-    if json.dumps(example) != json.dumps(root_obj):
-        problems.append(f"{path}: want {json.dumps(root_obj)}")
-print("; ".join(problems))
-PY
+        add(mu, "afterAgentResponse", "mu hook record cursor-agent || true",
+            flat=True, timeout=5)
+    mu_path = expected / path
+    mu_path.parent.mkdir()
+    mu_path.write_text(json.dumps(write_config(mu, flat), indent=2) + "\n")
+
+    muzzle = {}
+    add(muzzle, z_event, z_command, flat=flat, matcher=z_matcher, **z_extra)
+    muzzle_path = expected_muzzle / path
+    muzzle_path.parent.mkdir()
+    muzzle_config = {"version": 1, "hooks": muzzle} if flat else write_config(muzzle, flat)
+    muzzle_path.write_text(json.dumps(muzzle_config, indent=2) + "\n")
+
+    hooks = {}
+    if flat:
+        for event in ("sessionStart", "beforeSubmitPrompt", "beforeShellExecution",
+                      "stop", "sessionEnd"):
+            add(hooks, event, CURSOR_BRIDGE, flat=True)
+    if harness == "muse":
+        for event in ("SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop",
+                      "StopFailure", "Interrupt", "SessionEnd", "PreToolUse"):
+            extra = {"async": True} if event == "Interrupt" else {}
+            add(hooks, event, MUSE_BRIDGE, **extra)
+    for event, entries in mu.items():
+        hooks.setdefault(event, []).extend(entries)
+    hooks.setdefault(z_event, []).extend(muzzle[z_event])
+    example = json.loads((root / path).read_text())
+    rebuilt = write_config(hooks, flat)
+    if json.dumps(example) != json.dumps(rebuilt):
+        print(f"{path}: want {json.dumps(rebuilt)}")
+PYBLOCK
 )
-check "every example is what the entry builders write" "$rebuilt" ""
+check "every example matches the entry builders" "$rebuilt" ""
 # murmur's own test for codex's older notify line: an uncommented `notify = [...]`
 # naming murmur.
 check "codex/config.toml runs no notify line" \
@@ -104,28 +119,9 @@ for entry in "${examples[@]}"; do
 	check "docs/harnesses.md links ${entry%%:*}" "$(grep -c "(../${entry%%:*})" "$root/docs/harnesses.md")" 1
 done
 
-# --- the inits ------------------------------------------------------------------
-# cli <var> <name> <flag>: the command, or "" to skip. A CLI supports hook
-# entries when its `init --help` names the flag that picks harnesses.
-cli() {
-	local explicit=${!1:-} cmd
-	cmd=${explicit:-$(command -v "$2" || true)}
-	# in_home runs in the temp home, so a relative path is made absolute here.
-	if [[ $cmd == */* && $cmd != /* ]]; then
-		cmd=$PWD/$cmd
-	fi
-	if [[ -n $cmd ]] && in_home "$tmp/help" "$cmd" init --help 2>&1 | grep -q -- "$3"; then
-		echo "$cmd"
-	elif [[ -n $explicit ]]; then
-		echo "FAIL $1=$explicit: its init has no $3" >&2
-		echo "!"
-	fi
-}
-
+# --- live init comparisons -----------------------------------------------------
 # in_home <home> [VAR=value...] <cmd...>: run with nothing of the caller's
-# environment but PATH, so no CLAUDE_CONFIG_DIR, CODEX_HOME, MURMUR_HOOK_HOME or
-# MU_INIT_HOME redirects a write out of the temp home, and no state dir of the
-# caller's (murmur's, mu's, muzzle's) is touched. The VAR=value pairs are the
+# environment but PATH. The VAR=value pairs are the
 # only variables added. It runs in the home, so a write to a relative path (an
 # empty variable taken for a directory) lands there, where the checks see it.
 in_home() {
@@ -137,61 +133,107 @@ in_home() {
 		XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" "$@")
 }
 
-# written <example> <file> <where>: the file the inits wrote is the example, byte
-# for byte; <where> names a moved directory in the check.
-written() {
-	if cmp -s "$root/$1" "$2"; then
-		check "$1 is what the inits write$3" same same
+matches() {
+	if cmp -s "$2" "$3"; then
+		check "$1" same same
 	else
-		diff -u "$root/$1" "$2" || true
-		check "$1 is what the inits write$3" differs same
+		diff -u "$2" "$3" || true
+		check "$1" differs same
 	fi
 }
 
-murmur=$(cli MURMUR_CMD murmur --hooks)
-mu=$(cli MU_CMD mu --harness)
-muzzle=$(cli MUZZLE_CMD muzzle --hooks)
-if [[ $murmur == "!" || $mu == "!" || $muzzle == "!" ]]; then
-	fail=1
-	exit
-fi
-if [[ -z $murmur || -z $mu || -z $muzzle ]]; then
-	# Not a pass: the examples were checked against the table above only.
-	echo "SKIP examples against the inits: murmur, mu and muzzle with hook-writing inits are not all on PATH (set MURMUR_CMD, MU_CMD, MUZZLE_CMD)"
-	if [[ -n ${REQUIRE_INITS:-} ]]; then
-		echo "FAIL REQUIRE_INITS is set and the inits did not run"
-		fail=1
+# in_home changes directory, so resolve a relative executable here.
+resolve_cli() {
+	local cmd=${1:-$(command -v "$2" || true)}
+	if [[ $cmd == */* && $cmd != /* ]]; then
+		cmd=$PWD/$cmd
 	fi
-	exit
+	printf '%s\n' "$cmd"
+}
+
+check_muzzle() {
+	local cmd=$1 scenario=$2 home="$tmp/muzzle-$2" entry dest rc=0
+	local -a vars=() args=(--hooks all) targets
+	targets=("${examples[@]}")
+	case $scenario in
+		seeded) args=() ;;
+		moved)
+			vars=(CLAUDE_CONFIG_DIR="$home/claude" CODEX_HOME="$home/codex")
+			targets[0]="claude/settings.json:claude/settings.json"
+			targets[1]="codex/hooks.json:codex/hooks.json"
+			;;
+	esac
+	if [[ $scenario == seeded ]]; then
+		for entry in "${targets[@]}"; do
+			dest=$home/${entry#*:}
+			mkdir -p "$(dirname "$dest")"
+			cp "$root/${entry%%:*}" "$dest"
+		done
+	fi
+	in_home "$home" ${vars[@]+"${vars[@]}"} "$cmd" init ${args[@]+"${args[@]}"} >"$tmp/muzzle-$scenario.log" 2>&1 || rc=$?
+	check "muzzle init succeeds in the $scenario home" "$rc" 0
+	for entry in "${targets[@]}"; do
+		dest=$home/${entry#*:}
+		if [[ $scenario == seeded ]]; then
+			matches "muzzle init preserves ${entry%%:*} in the $scenario home" "$root/${entry%%:*}" "$dest"
+		else
+			matches "${entry%%:*} matches muzzle init in the $scenario home" "$tmp/expected-muzzle/${entry%%:*}" "$dest"
+		fi
+	done
+	if [[ $scenario == moved ]]; then
+		check "muzzle init uses the moved Claude and Codex directories" \
+			"$([[ -e $home/.claude || -e $home/.codex ]] && echo yes || echo no)" no
+	fi
+}
+
+muzzle=$(resolve_cli "${MUZZLE_CMD:-}" muzzle)
+if [[ -n $muzzle ]] && in_home "$tmp/help" "$muzzle" init --help 2>&1 | grep -- --hooks >/dev/null; then
+	for scenario in fresh seeded moved; do
+		check_muzzle "$muzzle" "$scenario"
+	done
+elif [[ -n ${MUZZLE_CMD:-} ]]; then
+	echo "FAIL muzzle init with --hooks is required (MUZZLE_CMD=$MUZZLE_CMD)"
+	fail=1
+else
+	echo "SKIP examples against muzzle init: muzzle with a hook-writing init is unavailable (set MUZZLE_CMD)"
 fi
 
-# A fresh home, every harness asked for: the examples, byte for byte.
+# written <example> <file> <where>: compare the mu entries byte for byte.
+written() {
+	matches "$1 matches mu init$3" "$tmp/expected/$1" "$2"
+}
+
+mu=$(resolve_cli "${MU_CMD:-}" mu)
+if [[ -z $mu ]] ||
+	! in_home "$tmp/help" "$mu" init --help 2>&1 | grep -- --harness >/dev/null ||
+	! in_home "$tmp/help" "$mu" hook --help 2>&1 | grep -E '^[[:space:]]+record[[:space:]]' >/dev/null; then
+	if [[ -n ${MU_CMD:-} || -n ${REQUIRE_INITS:-} ]]; then
+		echo "FAIL mu with --harness and hook record is required (MU_CMD=${MU_CMD:-unset})"
+		fail=1
+	else
+		echo "SKIP examples against mu init: mu with hook record is unavailable (set MU_CMD)"
+	fi
+	exit "$fail"
+fi
+
+# A fresh home with every harness enabled.
 fresh="$tmp/fresh"
 rc=0
-{
-	in_home "$fresh" "$murmur" init --hooks all &&
-		in_home "$fresh" "$mu" init --harness all &&
-		in_home "$fresh" "$muzzle" init --hooks all
-} >"$tmp/fresh.log" 2>&1 || rc=$?
-check "the inits succeed in an empty home" "$rc" 0
+in_home "$fresh" "$mu" init --harness all >"$tmp/fresh.log" 2>&1 || rc=$?
+check "mu init succeeds in an empty home" "$rc" 0
 for entry in "${examples[@]}"; do
 	written "${entry%%:*}" "$fresh/${entry#*:}" ""
 done
-# Hook configs aside, the inits write only state and mu's skill copies (every
+# Hook configs aside, mu init writes only state and mu's skill copies (every
 # skill mu ships, not only `mu`).
-check "the inits write no other config file" \
+check "mu init writes no other config file" \
 	"$(cd "$fresh" && find . -type f ! -path './.local/*' ! -path './.cache/*' ! -path './*/skills/*' | sort | tr '\n' ' ')" \
 	"./.claude/settings.json ./.codex/hooks.json ./.config/muse/settings.json ./.cursor/hooks.json "
 check "mu's skill lands in claude's and codex's skill dirs" \
 	"$(ls "$fresh/.claude/skills/mu/SKILL.md" "$fresh/.codex/skills/mu/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')" 2
 check "nothing is written under ~/.agents" "$(test -e "$fresh/.agents" && echo yes || echo no)" no
-# murmur 2.x keeps its state in murmur2 and never writes 1.x's murmur directory,
-# so the released 1.x keeps working beside it.
-check "murmur's state is murmur2, not 1.x's murmur" \
-	"$(cd "$fresh/.local/state" && ls -d murmur murmur2 2>/dev/null | tr '\n' ' ')" "murmur2 "
-
 # A home already holding the examples, codex/config.toml included, with no
-# harness named: each init finds the four set up, and changes nothing.
+# harness named: mu init finds the four set up, and changes nothing.
 seeded="$tmp/seeded"
 for entry in "${examples[@]}"; do
 	mkdir -p "$(dirname "$seeded/${entry#*:}")"
@@ -199,28 +241,19 @@ for entry in "${examples[@]}"; do
 done
 cp "$root/codex/config.toml" "$seeded/.codex/config.toml"
 rc=0
-{
-	in_home "$seeded" "$murmur" init &&
-		in_home "$seeded" "$mu" init &&
-		in_home "$seeded" "$muzzle" init
-} >"$tmp/seeded.out" 2>"$tmp/seeded.err" || rc=$?
-check "the inits succeed over the examples" "$rc" 0
-check "the inits warn about nothing over the examples" "$(cat "$tmp/seeded.err")" ""
+in_home "$seeded" "$mu" init >"$tmp/seeded.out" 2>"$tmp/seeded.err" || rc=$?
+check "mu init succeeds over the examples" "$rc" 0
+check "mu init warns about nothing over the examples" "$(cat "$tmp/seeded.err")" ""
 changed=""
 for entry in "${examples[@]}"; do
 	cmp -s "$root/${entry%%:*}" "$seeded/${entry#*:}" || changed+="${entry%%:*} "
 done
-check "the inits leave the examples as they are" "$changed" ""
-
-# The control: the older notify line is the one murmur warns about.
-printf 'notify = ["murmur", "notify", "--source", "codex"]\n' >"$seeded/.codex/config.toml"
-check "murmur warns about the older notify line" \
-	"$(in_home "$seeded" "$murmur" init 2>&1 >/dev/null | grep -c notify)" 1
+check "mu init leaves the examples as they are" "$changed" ""
 
 # --- CLAUDE_CONFIG_DIR and CODEX_HOME ------------------------------------------
 # The runs above clear the environment, so they cannot see an init that ignores
 # the variables Claude Code and codex move their directories with. Here both
-# point outside the home: Claude Code's and codex's examples must land in those
+# point outside the home: Claude Code's and codex's mu entries must land in those
 # directories, the Cursor CLI's and Muse Code's still under the home, and
 # nothing under ~/.claude or ~/.codex.
 moved="$tmp/moved"
@@ -233,12 +266,8 @@ moved_examples=(
 	"muse/settings.json:$moved/.config/muse/settings.json"
 )
 rc=0
-{
-	in_home "$moved" "${dirs[@]}" "$murmur" init --hooks all &&
-		in_home "$moved" "${dirs[@]}" "$mu" init --harness all &&
-		in_home "$moved" "${dirs[@]}" "$muzzle" init --hooks all
-} >"$tmp/moved.log" 2>&1 || rc=$?
-check "the inits succeed with the directories moved" "$rc" 0
+in_home "$moved" "${dirs[@]}" "$mu" init --harness all >"$tmp/moved.log" 2>&1 || rc=$?
+check "mu init succeeds with the directories moved" "$rc" 0
 for entry in "${moved_examples[@]}"; do
 	written "${entry%%:*}" "${entry#*:}" " with the directories moved"
 done
@@ -259,38 +288,33 @@ check "with the directories moved, the Cursor CLI gets its own mu skill" \
 	"moved/.cursor/skills/mu/SKILL.md "
 
 # The examples already in the moved directories, codex/config.toml included,
-# no harness named: the inits find all four set up and change nothing.
+# no harness named: mu init finds all four set up and changes nothing.
 rc=0
+for entry in "${moved_examples[@]}"; do
+	cp "$root/${entry%%:*}" "${entry#*:}"
+done
 cp "$root/codex/config.toml" "$codex_dir/config.toml"
-{
-	in_home "$moved" "${dirs[@]}" "$murmur" init &&
-		in_home "$moved" "${dirs[@]}" "$mu" init &&
-		in_home "$moved" "${dirs[@]}" "$muzzle" init
-} >"$tmp/moved-again.out" 2>"$tmp/moved-again.err" || rc=$?
-check "the inits succeed over the moved examples" "$rc" 0
-check "the inits warn about nothing over the moved examples" "$(cat "$tmp/moved-again.err")" ""
+in_home "$moved" "${dirs[@]}" "$mu" init >"$tmp/moved-again.out" 2>"$tmp/moved-again.err" || rc=$?
+check "mu init succeeds over the moved examples" "$rc" 0
+check "mu init warns about nothing over the moved examples" "$(cat "$tmp/moved-again.err")" ""
 changed=""
 for entry in "${moved_examples[@]}"; do
 	cmp -s "$root/${entry%%:*}" "${entry#*:}" || changed+="${entry%%:*} "
 done
-check "the inits leave the moved examples as they are" "$changed" ""
+check "mu init leaves the moved examples as they are" "$changed" ""
 check "over the moved examples, still no ~/.claude or ~/.codex" \
 	"$(ls -d "$moved/.claude" "$moved/.codex" 2>/dev/null | wc -l | tr -d ' ')" 0
 
-# Only the moved directories, empty, and no harness named: the inits find Claude
+# Only the moved directories, empty, and no harness named: mu init finds Claude
 # Code and codex set up through the variables alone (the runs above name every
-# harness, which skips that check), write their examples there, and skip the
-# Cursor CLI and Muse Code, set up nowhere.
+# harness, which skips that check), write their mu entries there, and skip the
+# Cursor CLI and Muse Code.
 found="$tmp/found" found_dirs="$tmp/found-dirs"
 fdirs=(CLAUDE_CONFIG_DIR="$found_dirs/claude" CODEX_HOME="$found_dirs/codex")
 mkdir -p "$found_dirs/claude" "$found_dirs/codex"
 rc=0
-{
-	in_home "$found" "${fdirs[@]}" "$murmur" init &&
-		in_home "$found" "${fdirs[@]}" "$mu" init &&
-		in_home "$found" "${fdirs[@]}" "$muzzle" init
-} >"$tmp/found.log" 2>&1 || rc=$?
-check "the inits succeed with only the moved directories" "$rc" 0
+in_home "$found" "${fdirs[@]}" "$mu" init >"$tmp/found.log" 2>&1 || rc=$?
+check "mu init succeeds with only the moved directories" "$rc" 0
 written claude/settings.json "$found_dirs/claude/settings.json" " found through CLAUDE_CONFIG_DIR"
 written codex/hooks.json "$found_dirs/codex/hooks.json" " found through CODEX_HOME"
 check "with only the moved directories, the home holds no config" \
@@ -298,26 +322,17 @@ check "with only the moved directories, the home holds no config" \
 check "with only the moved directories, no ~/.claude or ~/.codex" \
 	"$(ls -d "$found/.claude" "$found/.codex" 2>/dev/null | wc -l | tr -d ' ')" 0
 
-# The control: murmur reads codex's config.toml from CODEX_HOME too.
-printf 'notify = ["murmur", "notify", "--source", "codex"]\n' >"$codex_dir/config.toml"
-check "murmur warns about the older notify line in CODEX_HOME" \
-	"$(in_home "$moved" "${dirs[@]}" "$murmur" init 2>&1 >/dev/null | grep -c notify)" 1
-
-# Set but empty is unset, for all three: the layout of the empty home above.
+# Set but empty is unset: the layout of the empty home above.
 empty="$tmp/empty-vars"
 rc=0
-{
-	in_home "$empty" CLAUDE_CONFIG_DIR= CODEX_HOME= "$murmur" init --hooks all &&
-		in_home "$empty" CLAUDE_CONFIG_DIR= CODEX_HOME= "$mu" init --harness all &&
-		in_home "$empty" CLAUDE_CONFIG_DIR= CODEX_HOME= "$muzzle" init --hooks all
-} >"$tmp/empty.log" 2>&1 || rc=$?
-check "the inits succeed with the variables empty" "$rc" 0
+in_home "$empty" CLAUDE_CONFIG_DIR= CODEX_HOME= "$mu" init --harness all >"$tmp/empty.log" 2>&1 || rc=$?
+check "mu init succeeds with the variables empty" "$rc" 0
 changed=""
 for entry in "${examples[@]}"; do
-	cmp -s "$root/${entry%%:*}" "$empty/${entry#*:}" || changed+="${entry%%:*} "
+	cmp -s "$tmp/expected/${entry%%:*}" "$empty/${entry#*:}" || changed+="${entry%%:*} "
 done
-check "with the variables empty, the inits write the examples under the home" "$changed" ""
-check "with the variables empty, the inits write no other config file" \
+check "with the variables empty, mu init writes the hooks under the home" "$changed" ""
+check "with the variables empty, mu init writes no other config file" \
 	"$(cd "$empty" && find . -type f ! -path './.local/*' ! -path './.cache/*' ! -path './*/skills/*' | sort | tr '\n' ' ')" \
 	"./.claude/settings.json ./.codex/hooks.json ./.config/muse/settings.json ./.cursor/hooks.json "
 

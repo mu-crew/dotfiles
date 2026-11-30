@@ -2,22 +2,22 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "murmur hook cursor-agent"
+        "command": "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
       }
     ],
     "beforeSubmitPrompt": [
       {
-        "command": "murmur hook cursor-agent"
+        "command": "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
       }
     ],
-    "afterAgentResponse": [
+    "beforeShellExecution": [
       {
-        "command": "murmur hook cursor-agent"
+        "command": "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
       }
     ],
     "stop": [
       {
-        "command": "murmur hook cursor-agent"
+        "command": "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
       },
       {
         "command": "mu hook stop cursor-agent --timeout 600 || true",
@@ -27,11 +27,18 @@
     ],
     "sessionEnd": [
       {
-        "command": "murmur hook cursor-agent"
+        "command": "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
       }
     ],
-    "beforeShellExecution": [
+    "afterAgentResponse": [
       {
+        "command": "mu hook record cursor-agent || true",
+        "timeout": 5
+      }
+    ],
+    "preToolUse": [
+      {
+        "matcher": "^Shell$",
         "command": "muzzle hook cursor"
       }
     ]

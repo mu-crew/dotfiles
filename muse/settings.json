@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse"
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse"
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
           }
         ]
       }
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse"
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
           }
         ]
       }
@@ -35,7 +35,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse"
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mu hook record muse || true",
+            "timeout": 600
           }
         ]
       }
@@ -45,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse"
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
           }
         ]
       }
@@ -55,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse",
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501",
             "async": true
           }
         ]
@@ -66,12 +75,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "murmur hook muse"
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
           }
         ]
       }
     ],
     "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/share/mu-crew-dotfiles/muse/osc7501"
+          }
+        ]
+      },
       {
         "matcher": "bash",
         "hooks": [
