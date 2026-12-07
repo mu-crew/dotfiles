@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
-"""Emit Rex OSC 7501 program-status reports from Cursor Agent hooks.
+"""Emit signed Rex/vtmux OSC 7577 Program Resume records from Grok hooks.
 
-Temporary bridge until Cursor Agent ships native OSC 7501 support (Claude Code
->= 2.1.295, Pi >= 1.1.0, and Codex >= 0.164.0 already emit it natively). Watch
-upstream and remove this script once native support lands. Register it in
-~/.cursor/hooks.json as `$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501`
-for sessionStart, beforeSubmitPrompt, beforeShellExecution, stop and
-sessionEnd (see docs/harnesses.md).
+Grok emits OSC 7501 (program status) natively via `[ui.notifications]
+program_status = "on"`, but does not emit OSC 7577 (program resume) yet.
+Register this script in ~/.grok/hooks/hooks.json for SessionStart,
+UserPromptSubmit, and SessionEnd (see docs/harnesses.md).
 
-Reads one hook JSON payload from stdin, maps it to an OSC 7501 sequence
-(https://www.superlogical.com/rex/docs/build/program-status), and writes it
-directly to the controlling terminal (or the nearest ancestor process's TTY
-when the harness detaches hooks from /dev/tty).
-
-When $OSC7577_TOKEN is set (vtmux's per-pane token) it also emits a signed
-OSC 7577 Program Resume record (rev 0.5, vtmux D35) on sessionStart and
-beforeSubmitPrompt: argv=["cursor-agent","--resume",<conversation id>] plus
-cwd, reported for the hook's parent process (the cursor-agent that stays alive;
-the hook itself exits at once). sessionEnd sends clear=1. MAC =
-SHA-256(body + ":" + token), lowercase hex.
+When $OSC7577_TOKEN is set (vtmux's per-pane token), reads one hook JSON
+payload from stdin and writes a signed OSC 7577 record (rev 0.5, vtmux D35)
+to /dev/tty (or the nearest ancestor process's TTY when hooks are detached):
+  - SessionStart / UserPromptSubmit: argv=["grok", "--resume", <session id>]
+    plus cwd, reported for the nearest non-shell ancestor process.
+  - SessionEnd: clear=1.
+MAC = SHA-256(body + ":" + token), lowercase hex.
 
 Always exits 0 and produces no stdout/stderr so hook execution is never
 disrupted.
@@ -36,93 +30,16 @@ import sys
 import time
 from typing import Any
 
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
-_MAX_MSG_BYTES = 200
 _MAX_ANCESTOR_HOPS = 16
 _MAX_BODY_BYTES = 4096
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish"})
 _RESUME_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
-def sanitize_text(text: str, max_bytes: int = _MAX_MSG_BYTES) -> str:
-    """Collapse control characters and whitespace into one safe UTF-8 line."""
-    cleaned = _CONTROL_RE.sub(" ", text)
-    cleaned = " ".join(cleaned.split())
-    encoded = cleaned.encode("utf-8")
-    if len(encoded) <= max_bytes:
-        return cleaned
-    return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip()
-
-
-def encode_b64(text: str, max_bytes: int = _MAX_MSG_BYTES) -> str:
-    cleaned = sanitize_text(text, max_bytes=max_bytes)
-    if not cleaned:
-        return ""
-    return base64.b64encode(cleaned.encode("utf-8")).decode("ascii")
-
-
-def format_osc7501(
-    state: str,
-    *,
-    app: str | None = None,
-    kind: str | None = None,
-    msg: str | None = None,
-) -> bytes:
-    """Format one OSC 7501 sequence terminated by ST (ESC \\)."""
-    if state == "clear":
-        return b"\x1b]7501;state=clear\x1b\\"
-
-    pairs = [f"state={state}"]
-    if app:
-        pairs.append(f"app={app}")
-    if state == "blocked" and kind:
-        pairs.append(f"kind={kind}")
-    if msg:
-        encoded = encode_b64(msg)
-        if encoded:
-            pairs.append(f"msg={encoded}")
-    return f"\x1b]7501;{':'.join(pairs)}\x1b\\".encode("ascii")
-
-
 def _str(value: Any) -> str | None:
     if isinstance(value, str):
         stripped = value.strip()
         return stripped or None
-    return None
-
-
-def _failure_msg(payload: dict[str, Any]) -> str | None:
-    parts = [
-        text
-        for key in ("error_message", "error", "error_details", "message")
-        if (text := _str(payload.get(key))) is not None
-    ]
-    return ": ".join(parts) if parts else None
-
-
-def map_cursor(payload: dict[str, Any]) -> bytes | None:
-    event = _str(payload.get("hook_event_name"))
-    if event == "sessionStart":
-        return format_osc7501("idle", app="cursor")
-    if event == "beforeSubmitPrompt":
-        return format_osc7501("working", app="cursor")
-    if event == "beforeShellExecution":
-        cmd = _str(payload.get("command"))
-        label = cmd.split()[0] if cmd else "shell"
-        return format_osc7501("working", app="cursor", msg=label)
-    if event in ("preToolUse", "postToolUse"):
-        return format_osc7501(
-            "working", app="cursor", msg=_str(payload.get("tool_name"))
-        )
-    if event == "stop":
-        status = _str(payload.get("status"))
-        if status == "aborted":
-            return format_osc7501("idle", app="cursor")
-        if status == "error":
-            return format_osc7501("error", app="cursor", msg=_failure_msg(payload))
-        return format_osc7501("done", app="cursor")
-    if event == "sessionEnd":
-        return format_osc7501("clear")
     return None
 
 
@@ -164,6 +81,10 @@ def format_osc7577(
 
 
 def _payload_cwd(payload: dict[str, Any]) -> str | None:
+    for key in ("cwd", "workspaceRoot"):
+        val = _str(payload.get(key))
+        if val and val.startswith("/"):
+            return val
     roots = payload.get("workspace_roots")
     root = _str(roots[0]) if isinstance(roots, list) and roots else None
     if root and root.startswith("/"):
@@ -172,22 +93,36 @@ def _payload_cwd(payload: dict[str, Any]) -> str | None:
     return cwd if cwd.startswith("/") else None
 
 
-def map_cursor_resume(
+def _event_name(payload: dict[str, Any]) -> str | None:
+    raw = _str(payload.get("hook_event_name")) or _str(payload.get("hookEventName"))
+    if not raw:
+        return None
+    return raw.replace("_", "").lower()
+
+
+def map_grok_resume(
     payload: dict[str, Any], token: str, pid: int, now: int
 ) -> bytes | None:
-    event = _str(payload.get("hook_event_name"))
-    if event == "sessionEnd":
+    event = _event_name(payload)
+    if event == "sessionend":
+        # Ignore child subagent session teardowns so they don't clear the main pane.
+        if _str(payload.get("subagentType")) or _str(payload.get("subagent_type")):
+            return None
         return format_osc7577(token, pid, now)
-    if event not in ("sessionStart", "beforeSubmitPrompt"):
+    if event not in ("sessionstart", "userpromptsubmit"):
         return None
-    sid = _str(payload.get("conversation_id")) or _str(payload.get("session_id"))
+    sid = (
+        _str(payload.get("session_id"))
+        or _str(payload.get("sessionId"))
+        or _str(os.environ.get("GROK_SESSION_ID"))
+    )
     if not sid:
         return None
     return format_osc7577(
         token,
         pid,
         now,
-        argv=["cursor-agent", "--resume", sid],
+        argv=["grok", "--resume", sid],
         cwd=_payload_cwd(payload),
     )
 
@@ -210,9 +145,9 @@ def _ps_row(pid: int, fields: str) -> list[str] | None:
 
 
 def owner_pid(start_pid: int | None = None) -> int:
-    """Nearest non-shell ancestor (the live cursor-agent), else os.getppid().
+    """Nearest non-shell ancestor (the live grok/agent-host process), else os.getppid().
 
-    Cursor may run hooks through a transient /bin/sh; signing that pid would
+    Grok may run hooks through a transient /bin/sh; signing that pid would
     make vtmux drop the record as soon as the shell exits.
     """
     fallback = os.getppid()
@@ -323,6 +258,9 @@ def write_to_tty(seq: bytes) -> bool:
 
 
 def main() -> int:
+    token = os.environ.get("OSC7577_TOKEN")
+    if not token:
+        return 0
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}
@@ -331,17 +269,12 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
 
-    seq = map_cursor(payload)
-    token = os.environ.get("OSC7577_TOKEN")
-    if token:
-        try:
-            resume = map_cursor_resume(payload, token, owner_pid(), int(time.time()))
-        except (OSError, ValueError):
-            resume = None
-        if resume is not None:
-            seq = (seq or b"") + resume
-    if seq:
-        write_to_tty(seq)
+    try:
+        resume = map_grok_resume(payload, token, owner_pid(), int(time.time()))
+    except (OSError, ValueError):
+        resume = None
+    if resume:
+        write_to_tty(resume)
     return 0
 
 

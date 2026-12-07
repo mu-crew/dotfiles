@@ -7,20 +7,20 @@ Under vtmux >= 3.8-rc3 or Rex, harnesses report live state over OSC 7501 (progra
 | Claude Code (>= 2.1.295) | native | — | — |
 | Codex (>= 0.164.0) | native | — | — |
 | Pi (>= 1.1.0) | native | [`pi/osc7577.ts`](../pi/osc7577.ts) | Extension needed until Pi emits 7577 natively |
-| Cursor CLI | [`cursor/osc7501`](../cursor/osc7501) | [`cursor/osc7501`](../cursor/osc7501) | Single hook bridges both protocols |
+| Grok (`grok`) | native | [`grok/osc7577`](../grok/osc7577) | Set `program_status = "on"` in `~/.grok/config.toml` for remote/plain tmux |
 | Muse Code | [`muse/osc7501`](../muse/osc7501) | — | Hook settings are in `muse/settings.json` |
 
-## Cursor CLI bridge
+## Grok OSC 7577 bridge
 
-The Cursor CLI does not yet emit OSC 7501 or OSC 7577 natively. [`cursor/osc7501`](../cursor/osc7501) reads Cursor's hook JSON from stdin, writes OSC 7501 to `/dev/tty` (or the nearest ancestor process's tty when Cursor detaches hooks), and — when `$OSC7577_TOKEN` is set (`vtmux-program-resume on`) — signs an OSC 7577 record (`argv=["cursor-agent","--resume",<conversation id>]` plus workspace cwd) for the hook's parent process on `sessionStart`/`beforeSubmitPrompt`, clearing it on `sessionEnd`. It always exits 0 and prints nothing.
+Grok emits OSC 7501 natively (`[ui.notifications] program_status = "on"` in `~/.grok/config.toml` — required inside remote/plain tmux where `auto` does not probe), but does not yet emit OSC 7577 natively. [`grok/osc7577`](../grok/osc7577) reads Grok's hook JSON from stdin and — when `$OSC7577_TOKEN` is set (`vtmux-program-resume on`) — signs an OSC 7577 record (`argv=["grok","--resume",<session id>]` plus cwd) for the nearest non-shell ancestor process on `SessionStart`/`UserPromptSubmit`, clearing it on `SessionEnd` (ignoring subagent teardowns). It writes to `/dev/tty` (or the nearest ancestor's tty), always exits 0, and prints nothing.
 
-Add it to `~/.cursor/hooks.json` for `sessionStart`, `beforeSubmitPrompt`, `beforeShellExecution`, `stop`, and `sessionEnd`:
+Add it to `~/.grok/hooks/hooks.json` for `SessionStart`, `UserPromptSubmit`, and `SessionEnd`:
 
 ```json
-{ "command": "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501" }
+{ "type": "command", "command": "$HOME/.local/share/mu-crew-dotfiles/grok/osc7577" }
 ```
 
-Remove it once Cursor ships native OSC 7501.
+Remove it once Grok ships native OSC 7577.
 
 ## Muse Code bridge
 
@@ -53,22 +53,21 @@ mu init       # Stop hooks, turn recorders, and mu skills
 muzzle init   # shell-command queueing hook
 ```
 
-- `CLAUDE_CONFIG_DIR` and `CODEX_HOME` relocate Claude Code's and Codex's files when set and non-empty.
+- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `GROK_HOME` relocate Claude Code's, Codex's, and Grok's files when set and non-empty.
 - Codex asks you to trust new or changed hooks once (`/hooks`).
-- Cursor's `mu hook stop` lifts `loop_limit` (`mu` caps follow-ups with `MU_KEEP_DRIVING_MAX`).
-- Cursor's `afterAgentResponse` hook records the assistant text that mu pairs with its `stop` event.
+- Grok gates even global hooks behind folder trust until trusted (`--trust`, `/hooks-trust`, or `GROK_FOLDER_TRUST=0`). Grok also scans `~/.claude/settings.json` by default (`[compat.claude] hooks = true`).
 - Muse's `Stop` hook runs `mu hook record muse || true`. It records the session ID, completed turn count, and last assistant text. The bridge reports the pane status separately.
-- `mu init` installs skills into `~/.claude/skills` and `~/.codex/skills` (never `~/.agents/skills`; Cursor reads those two paths too).
+- `mu init` installs skills into `~/.claude/skills`, `~/.codex/skills`, and `~/.grok/skills` (never `~/.agents/skills`).
 
 ### Checked-in hook examples
 
-The Claude Code, Codex, Cursor CLI, and Muse Code examples include the `mu` and `muzzle` hooks. Cursor and Muse also include their OSC bridges. When upgrading to murmur 3.x, remove old `murmur hook` entries from these configs.
+The Claude Code, Codex, Grok, and Muse Code examples include the `mu` and `muzzle` hooks. Grok and Muse also include their OSC bridges. When upgrading to murmur 3.x, remove old `murmur hook` entries from these configs.
 
 | Harness | Example | Target path |
 | --- | --- | --- |
 | Claude Code | [`claude/settings.json`](../claude/settings.json) | `~/.claude/settings.json` |
 | Codex | [`codex/hooks.json`](../codex/hooks.json) | `~/.codex/hooks.json` |
-| Cursor CLI | [`cursor/hooks.json`](../cursor/hooks.json) | `~/.cursor/hooks.json` |
+| Grok | [`grok/hooks.json`](../grok/hooks.json) | `~/.grok/hooks/hooks.json` |
 | Muse Code | [`muse/settings.json`](../muse/settings.json) | `~/.config/muse/settings.json` (`hooks` key) |
 | OpenCode | [`opencode/plugins/murmur/tui.ts`](../opencode/plugins/murmur/tui.ts) | `~/.config/opencode/plugins/murmur/tui.ts` (attention-only `murmur notify` plugin for OpenCode 2 + murmur 2.x) |
 

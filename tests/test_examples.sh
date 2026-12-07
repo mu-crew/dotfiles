@@ -28,7 +28,7 @@ check() {
 examples=(
 	"claude/settings.json:.claude/settings.json"
 	"codex/hooks.json:.codex/hooks.json"
-	"cursor/hooks.json:.cursor/hooks.json"
+	"grok/hooks.json:.grok/hooks/hooks.json"
 	"muse/settings.json:.config/muse/settings.json"
 )
 
@@ -49,53 +49,42 @@ targets = [
     ("codex/hooks.json", "codex", "Stop",
      ("PreToolUse", "^Bash$", "muzzle hook codex",
       {"statusMessage": "muzzle: matching the command"})),
-    ("cursor/hooks.json", "cursor-agent", "stop",
-     ("preToolUse", "^Shell$", "muzzle hook cursor", {})),
+    ("grok/hooks.json", "grok", "Stop",
+     ("PreToolUse", "Bash", "muzzle hook grok", {})),
     ("muse/settings.json", "muse", "Stop",
      ("PreToolUse", "bash", "muzzle hook claude", {})),
 ]
 STOP_HOOK_TIMEOUT_S = 600
-CURSOR_BRIDGE = "$HOME/.local/share/mu-crew-dotfiles/cursor/osc7501"
+GROK_BRIDGE = "$HOME/.local/share/mu-crew-dotfiles/grok/osc7577"
 MUSE_BRIDGE = "~/.local/share/mu-crew-dotfiles/muse/osc7501"
 
-def write_config(hooks, flat):
-    return {"hooks": hooks, "version": 1} if flat else {"hooks": hooks}
+def write_config(hooks):
+    return {"hooks": hooks}
 
-def add(hooks, event, command, *, flat=False, matcher=None, **extras):
-    handler = {"command": command, **extras}
-    if not flat:
-        handler = {"type": "command", **handler}
-        handler = {**({"matcher": matcher} if matcher else {}), "hooks": [handler]}
-    elif matcher:
-        handler = {"matcher": matcher, **handler}
-    hooks.setdefault(event, []).append(handler)
+def add(hooks, event, command, *, matcher=None, **extras):
+    handler = {"type": "command", "command": command, **extras}
+    entry = {**({"matcher": matcher} if matcher else {}), "hooks": [handler]}
+    hooks.setdefault(event, []).append(entry)
 
 for path, harness, stop, (z_event, z_matcher, z_command, z_extra) in targets:
-    flat = harness == "cursor-agent"
     mu = {}
     command = (f"mu hook record {harness} || true" if harness == "muse" else
                f"mu hook stop {harness} --timeout {STOP_HOOK_TIMEOUT_S} || true")
-    stop_extra = {"loop_limit": None} if flat else {}
-    add(mu, stop, command, flat=flat, timeout=STOP_HOOK_TIMEOUT_S, **stop_extra)
-    if flat:
-        add(mu, "afterAgentResponse", "mu hook record cursor-agent || true",
-            flat=True, timeout=5)
+    add(mu, stop, command, timeout=STOP_HOOK_TIMEOUT_S)
     mu_path = expected / path
     mu_path.parent.mkdir()
-    mu_path.write_text(json.dumps(write_config(mu, flat), indent=2) + "\n")
+    mu_path.write_text(json.dumps(write_config(mu), indent=2) + "\n")
 
     muzzle = {}
-    add(muzzle, z_event, z_command, flat=flat, matcher=z_matcher, **z_extra)
+    add(muzzle, z_event, z_command, matcher=z_matcher, **z_extra)
     muzzle_path = expected_muzzle / path
     muzzle_path.parent.mkdir()
-    muzzle_config = {"version": 1, "hooks": muzzle} if flat else write_config(muzzle, flat)
-    muzzle_path.write_text(json.dumps(muzzle_config, indent=2) + "\n")
+    muzzle_path.write_text(json.dumps(write_config(muzzle), indent=2) + "\n")
 
     hooks = {}
-    if flat:
-        for event in ("sessionStart", "beforeSubmitPrompt", "beforeShellExecution",
-                      "stop", "sessionEnd"):
-            add(hooks, event, CURSOR_BRIDGE, flat=True)
+    if harness == "grok":
+        for event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+            add(hooks, event, GROK_BRIDGE)
     if harness == "muse":
         for event in ("SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop",
                       "StopFailure", "Interrupt", "SessionEnd", "PreToolUse"):
@@ -105,7 +94,7 @@ for path, harness, stop, (z_event, z_matcher, z_command, z_extra) in targets:
         hooks.setdefault(event, []).extend(entries)
     hooks.setdefault(z_event, []).extend(muzzle[z_event])
     example = json.loads((root / path).read_text())
-    rebuilt = write_config(hooks, flat)
+    rebuilt = write_config(hooks)
     if json.dumps(example) != json.dumps(rebuilt):
         print(f"{path}: want {json.dumps(rebuilt)}")
 PYBLOCK
@@ -158,9 +147,10 @@ check_muzzle() {
 	case $scenario in
 		seeded) args=() ;;
 		moved)
-			vars=(CLAUDE_CONFIG_DIR="$home/claude" CODEX_HOME="$home/codex")
+			vars=(CLAUDE_CONFIG_DIR="$home/claude" CODEX_HOME="$home/codex" GROK_HOME="$home/grok")
 			targets[0]="claude/settings.json:claude/settings.json"
 			targets[1]="codex/hooks.json:codex/hooks.json"
+			targets[2]="grok/hooks.json:grok/hooks/hooks.json"
 			;;
 	esac
 	if [[ $scenario == seeded ]]; then
@@ -181,8 +171,8 @@ check_muzzle() {
 		fi
 	done
 	if [[ $scenario == moved ]]; then
-		check "muzzle init uses the moved Claude and Codex directories" \
-			"$([[ -e $home/.claude || -e $home/.codex ]] && echo yes || echo no)" no
+		check "muzzle init uses the moved Claude, Codex and Grok directories" \
+			"$([[ -e $home/.claude || -e $home/.codex || -e $home/.grok ]] && echo yes || echo no)" no
 	fi
 }
 
@@ -228,9 +218,9 @@ done
 # skill mu ships, not only `mu`).
 check "mu init writes no other config file" \
 	"$(cd "$fresh" && find . -type f ! -path './.local/*' ! -path './.cache/*' ! -path './*/skills/*' | sort | tr '\n' ' ')" \
-	"./.claude/settings.json ./.codex/hooks.json ./.config/muse/settings.json ./.cursor/hooks.json "
-check "mu's skill lands in claude's and codex's skill dirs" \
-	"$(ls "$fresh/.claude/skills/mu/SKILL.md" "$fresh/.codex/skills/mu/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')" 2
+	"./.claude/settings.json ./.codex/hooks.json ./.config/muse/settings.json ./.grok/hooks/hooks.json "
+check "mu's skill lands in claude's, codex's and grok's skill dirs" \
+	"$(ls "$fresh/.claude/skills/mu/SKILL.md" "$fresh/.codex/skills/mu/SKILL.md" "$fresh/.grok/skills/mu/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')" 3
 check "nothing is written under ~/.agents" "$(test -e "$fresh/.agents" && echo yes || echo no)" no
 # A home already holding the examples, codex/config.toml included, with no
 # harness named: mu init finds the four set up, and changes nothing.
@@ -250,19 +240,14 @@ for entry in "${examples[@]}"; do
 done
 check "mu init leaves the examples as they are" "$changed" ""
 
-# --- CLAUDE_CONFIG_DIR and CODEX_HOME ------------------------------------------
-# The runs above clear the environment, so they cannot see an init that ignores
-# the variables Claude Code and codex move their directories with. Here both
-# point outside the home: Claude Code's and codex's mu entries must land in those
-# directories, the Cursor CLI's and Muse Code's still under the home, and
-# nothing under ~/.claude or ~/.codex.
+# --- CLAUDE_CONFIG_DIR, CODEX_HOME and GROK_HOME ------------------------------
 moved="$tmp/moved"
-claude_dir="$tmp/moved-dirs/claude" codex_dir="$tmp/moved-dirs/codex"
-dirs=(CLAUDE_CONFIG_DIR="$claude_dir" CODEX_HOME="$codex_dir")
+claude_dir="$tmp/moved-dirs/claude" codex_dir="$tmp/moved-dirs/codex" grok_dir="$tmp/moved-dirs/grok"
+dirs=(CLAUDE_CONFIG_DIR="$claude_dir" CODEX_HOME="$codex_dir" GROK_HOME="$grok_dir")
 moved_examples=(
 	"claude/settings.json:$claude_dir/settings.json"
 	"codex/hooks.json:$codex_dir/hooks.json"
-	"cursor/hooks.json:$moved/.cursor/hooks.json"
+	"grok/hooks.json:$grok_dir/hooks/hooks.json"
 	"muse/settings.json:$moved/.config/muse/settings.json"
 )
 rc=0
@@ -273,19 +258,14 @@ for entry in "${moved_examples[@]}"; do
 done
 check "with the directories moved, the home holds only the others' configs" \
 	"$(cd "$moved" && find . -type f ! -path './.local/*' ! -path './.cache/*' ! -path './*/skills/*' | sort | tr '\n' ' ')" \
-	"./.config/muse/settings.json ./.cursor/hooks.json "
-check "with the directories moved, no ~/.claude or ~/.codex" \
-	"$(ls -d "$moved/.claude" "$moved/.codex" 2>/dev/null | wc -l | tr -d ' ')" 0
+	"./.config/muse/settings.json "
+check "with the directories moved, no ~/.claude, ~/.codex or ~/.grok" \
+	"$(ls -d "$moved/.claude" "$moved/.codex" "$moved/.grok" 2>/dev/null | wc -l | tr -d ' ')" 0
 check "with the directories moved, they hold only their own configs" \
 	"$(cd "$tmp/moved-dirs" && find . -type f ! -path './*/skills/*' | sort | tr '\n' ' ')" \
-	"./claude/settings.json ./codex/hooks.json "
+	"./claude/settings.json ./codex/hooks.json ./grok/hooks/hooks.json "
 check "mu's skill lands in the moved skill dirs" \
-	"$(ls "$claude_dir/skills/mu/SKILL.md" "$codex_dir/skills/mu/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')" 2
-# The Cursor CLI reads only ~/.claude/skills and ~/.codex/skills, both empty
-# here, so it gets a copy of its own; with the defaults it has none.
-check "with the directories moved, the Cursor CLI gets its own mu skill" \
-	"$(ls "$moved/.cursor/skills/mu/SKILL.md" "$fresh/.cursor/skills/mu/SKILL.md" 2>/dev/null | sed "s|^$tmp/||" | tr '\n' ' ')" \
-	"moved/.cursor/skills/mu/SKILL.md "
+	"$(ls "$claude_dir/skills/mu/SKILL.md" "$codex_dir/skills/mu/SKILL.md" "$grok_dir/skills/mu/SKILL.md" 2>/dev/null | wc -l | tr -d ' ')" 3
 
 # The examples already in the moved directories, codex/config.toml included,
 # no harness named: mu init finds all four set up and changes nothing.
@@ -302,30 +282,29 @@ for entry in "${moved_examples[@]}"; do
 	cmp -s "$root/${entry%%:*}" "${entry#*:}" || changed+="${entry%%:*} "
 done
 check "mu init leaves the moved examples as they are" "$changed" ""
-check "over the moved examples, still no ~/.claude or ~/.codex" \
-	"$(ls -d "$moved/.claude" "$moved/.codex" 2>/dev/null | wc -l | tr -d ' ')" 0
+check "over the moved examples, still no ~/.claude, ~/.codex or ~/.grok" \
+	"$(ls -d "$moved/.claude" "$moved/.codex" "$moved/.grok" 2>/dev/null | wc -l | tr -d ' ')" 0
 
 # Only the moved directories, empty, and no harness named: mu init finds Claude
-# Code and codex set up through the variables alone (the runs above name every
-# harness, which skips that check), write their mu entries there, and skip the
-# Cursor CLI and Muse Code.
+# Code, codex and Grok set up through the variables alone.
 found="$tmp/found" found_dirs="$tmp/found-dirs"
-fdirs=(CLAUDE_CONFIG_DIR="$found_dirs/claude" CODEX_HOME="$found_dirs/codex")
-mkdir -p "$found_dirs/claude" "$found_dirs/codex"
+fdirs=(CLAUDE_CONFIG_DIR="$found_dirs/claude" CODEX_HOME="$found_dirs/codex" GROK_HOME="$found_dirs/grok")
+mkdir -p "$found_dirs/claude" "$found_dirs/codex" "$found_dirs/grok"
 rc=0
 in_home "$found" "${fdirs[@]}" "$mu" init >"$tmp/found.log" 2>&1 || rc=$?
 check "mu init succeeds with only the moved directories" "$rc" 0
 written claude/settings.json "$found_dirs/claude/settings.json" " found through CLAUDE_CONFIG_DIR"
 written codex/hooks.json "$found_dirs/codex/hooks.json" " found through CODEX_HOME"
+written grok/hooks.json "$found_dirs/grok/hooks/hooks.json" " found through GROK_HOME"
 check "with only the moved directories, the home holds no config" \
 	"$(cd "$found" && find . -type f ! -path './.local/*' ! -path './.cache/*' | sort | tr '\n' ' ')" ""
-check "with only the moved directories, no ~/.claude or ~/.codex" \
-	"$(ls -d "$found/.claude" "$found/.codex" 2>/dev/null | wc -l | tr -d ' ')" 0
+check "with only the moved directories, no ~/.claude, ~/.codex or ~/.grok" \
+	"$(ls -d "$found/.claude" "$found/.codex" "$found/.grok" 2>/dev/null | wc -l | tr -d ' ')" 0
 
 # Set but empty is unset: the layout of the empty home above.
 empty="$tmp/empty-vars"
 rc=0
-in_home "$empty" CLAUDE_CONFIG_DIR= CODEX_HOME= "$mu" init --harness all >"$tmp/empty.log" 2>&1 || rc=$?
+in_home "$empty" CLAUDE_CONFIG_DIR= CODEX_HOME= GROK_HOME= "$mu" init --harness all >"$tmp/empty.log" 2>&1 || rc=$?
 check "mu init succeeds with the variables empty" "$rc" 0
 changed=""
 for entry in "${examples[@]}"; do
@@ -334,6 +313,6 @@ done
 check "with the variables empty, mu init writes the hooks under the home" "$changed" ""
 check "with the variables empty, mu init writes no other config file" \
 	"$(cd "$empty" && find . -type f ! -path './.local/*' ! -path './.cache/*' ! -path './*/skills/*' | sort | tr '\n' ' ')" \
-	"./.claude/settings.json ./.codex/hooks.json ./.config/muse/settings.json ./.cursor/hooks.json "
+	"./.claude/settings.json ./.codex/hooks.json ./.config/muse/settings.json ./.grok/hooks/hooks.json "
 
 exit $fail

@@ -10,7 +10,7 @@ It adds wiring, not a theme. Your status line, colours and other keys stay yours
   - Vanilla tmux 3.8 works with reduced functionality (no live glyphs; `crashed` dead panes still work). Stay on murmur 2.x (`release/2.x`) for vanilla tmux.
 - **murmur 3.0+** for keys, the status pill, and multi-machine counts (without it, keys report it missing and the pill stays empty). **murmur 3.1.2+** for the `G` dash popup and Rex `murmur_dash`, which run `murmur dash --popup`.
 - **[muster](https://github.com/mu-crew/muster) 3.1+** for the session and agent pickers (`prefix s` / `a` / `g` / `T` in tmux, `cmd+j` and `cmd+b s` / `a` in Rex). It needs tmux 3.2+, fzf 0.46+ and Python 3.11+ itself.
-- **Nerd Font** for default glyphs (or set `@mu_crew_ascii 1`), **fzf** for the workstream picker (`u`), **Python 3.11+** for the poller and Cursor bridge.
+- **Nerd Font** for default glyphs (or set `@mu_crew_ascii 1`), **fzf** for the workstream picker (`u`), **Python 3.11+** for the poller and Grok/Muse bridges.
 
 ## Install
 
@@ -65,9 +65,9 @@ and bump it when you update `murmur` or `muster`; the tmux and Rex files track t
 | --- | --- | --- |
 | tmux status, glyphs, keys, probes | [`tmux/mu-crew.conf`](tmux/mu-crew.conf) | [`docs/tmux.md`](docs/tmux.md) |
 | Rex `cmd+j` agent picker and `cmd+b` leader (muster, murmur dash) | [`rex/mu-crew.lua`](rex/mu-crew.lua) | [`docs/rex.md`](docs/rex.md) |
-| Cursor OSC 7501/7577 bridge | [`cursor/osc7501`](cursor/osc7501) | [`docs/harnesses.md`](docs/harnesses.md#cursor-cli-bridge) |
+| Grok OSC 7577 resume bridge | [`grok/osc7577`](grok/osc7577) | [`docs/harnesses.md`](docs/harnesses.md#grok-osc-7577-bridge) |
 | Pi OSC 7577 resume extension | [`pi/osc7577.ts`](pi/osc7577.ts) | [`docs/harnesses.md`](docs/harnesses.md#pi-osc-7577-extension) |
-| Harness hook examples (`mu`, `muzzle`, murmur 2.x) | `claude/`, `codex/`, `cursor/`, `muse/` | [`docs/harnesses.md`](docs/harnesses.md#harness-hooks-mu-and-muzzle) |
+| Harness hook examples (`mu`, `muzzle`, murmur 2.x) | `claude/`, `codex/`, `grok/`, `muse/` | [`docs/harnesses.md`](docs/harnesses.md#harness-hooks-mu-and-muzzle) |
 | Desktop notifications | [`murmur/on-attention`](murmur/on-attention) | [Notifications](#notifications) |
 | SSH ControlMaster / mule snippet | [`ssh/mu-crew.conf`](ssh/mu-crew.conf) | [ssh](#ssh) |
 | Test suites | `tests/test.sh` + unit tests | [`docs/tests.md`](docs/tests.md) |

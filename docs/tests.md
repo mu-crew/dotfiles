@@ -11,8 +11,7 @@ And the unit suites:
 ```sh
 python3 tests/test_poller.py
 python3 tests/test_host_color.py
-python3 tests/test_cursor_osc7501.py
-python3 tests/test_cursor_osc7577.py
+python3 tests/test_grok_osc7577.py
 python3 tests/test_muse_osc7501.py
 node --test tests/test_pi_osc7577.ts
 ```
@@ -24,6 +23,6 @@ node --test tests/test_pi_osc7577.ts
 - **`tests/test_rex.sh`**: runs `luacheck`, `stylua --check`, `rex config check` on `rex/init.example.lua` and bare `require`, and `tests/rex_harness.lua` inside Rex (`rex --autostart=false do`). Skips parts whose tools or Rex server are missing; `REX_LIVE=1` adds two read-only live-server checks.
 - **`tests/test_poller.py`**: parsers and probe calculations for `tmux/scripts/mu-crew-poller`.
 - **`tests/test_host_color.py`**: pins `tmux/scripts/mu-crew-host-color` against murmur's CRC-32 palette.
-- **`tests/test_cursor_osc7501.py`** & **`tests/test_cursor_osc7577.py`**: Cursor bridge OSC 7501 sequences and OSC 7577 records verified against a mirror of vtmux's D35 verifier.
+- **`tests/test_grok_osc7577.py`**: Grok bridge OSC 7577 records verified against a mirror of vtmux's D35 verifier.
 - **`tests/test_muse_osc7501.py`** checks Muse lifecycle reports, tty fallback, nested sessions, and delayed interrupts. It replays recorded Muse hooks and decodes the OSC 7501 frames to check their fields and message limits.
 - **`tests/test_pi_osc7577.ts`**: Pi OSC 7577 extension verified against the same vtmux verifier.

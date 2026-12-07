@@ -1,4 +1,4 @@
-"""Tests for the OSC 7577 half of cursor/osc7501.
+"""Tests for grok/osc7577.
 
 The silent failure: vtmux ignores a report with a bad MAC, stale time or
 malformed body without any error, so the pane just loses its resume record.
@@ -19,14 +19,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-HOOK = Path(__file__).resolve().parents[1] / "cursor" / "osc7501"
+HOOK = Path(__file__).resolve().parents[1] / "grok" / "osc7577"
 TOKEN = "AbC_def-0123456789abcdefghijklmn"
 NOW = 1795543200
 
 
 def _load():
-    loader = importlib.machinery.SourceFileLoader("osc7501_hook", str(HOOK))
-    spec = importlib.util.spec_from_loader("osc7501_hook", loader)
+    loader = importlib.machinery.SourceFileLoader("osc7577_hook", str(HOOK))
+    spec = importlib.util.spec_from_loader("osc7577_hook", loader)
     assert spec is not None
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
@@ -137,12 +137,12 @@ class OwnerPidTest(unittest.TestCase):
         table = {
             500: (400, "/bin/sh"),
             400: (300, "-zsh"),
-            300: (200, "/usr/bin/cursor-agent"),
+            300: (200, "/usr/bin/grok"),
         }
         self.assertEqual(self._run(table, 500), 300)
 
     def test_direct_parent_kept(self) -> None:
-        self.assertEqual(self._run({500: (1, "cursor-agent")}, 500), 500)
+        self.assertEqual(self._run({500: (1, "grok")}, 500), 500)
 
     def test_all_shells_falls_back_to_getppid(self) -> None:
         table = {500: (400, "sh"), 400: (1, "bash")}
@@ -181,20 +181,6 @@ class WriteAllTest(unittest.TestCase):
         with mock.patch.object(hook.os, "write", fake):
             self.assertFalse(hook.write_all(9, b"abc", retries=3, sleep=lambda _: None))
 
-    def test_partial_then_eagain_is_failure(self) -> None:
-        calls = iter([2])
-
-        def fake(fd: int, data: object) -> int:
-            try:
-                return next(calls)
-            except StopIteration:
-                raise BlockingIOError() from None
-
-        with mock.patch.object(hook.os, "write", fake):
-            self.assertFalse(
-                hook.write_all(9, b"abcdef", retries=2, sleep=lambda _: None)
-            )
-
 
 class FormatTest(unittest.TestCase):
     def test_argv_roundtrip(self) -> None:
@@ -202,14 +188,14 @@ class FormatTest(unittest.TestCase):
             TOKEN,
             4242,
             NOW,
-            argv=["cursor-agent", "--resume", "5bb4f256-aaaa"],
+            argv=["grok", "--resume", "5bb4f256-aaaa"],
             cwd="/tmp/my proj/ü",
         )
         self.assertEqual(
             verify(seq, TOKEN, NOW),
             {
                 "pid": 4242,
-                "argv": ["cursor-agent", "--resume", "5bb4f256-aaaa"],
+                "argv": ["grok", "--resume", "5bb4f256-aaaa"],
                 "cwd": "/tmp/my proj/ü",
             },
         )
@@ -227,7 +213,7 @@ class FormatTest(unittest.TestCase):
         )
 
     def test_verifier_rejects_tampering(self) -> None:
-        seq = hook.format_osc7577(TOKEN, 7, NOW, argv=["cursor-agent"], cwd="/x")
+        seq = hook.format_osc7577(TOKEN, 7, NOW, argv=["grok"], cwd="/x")
         self.assertIsNone(verify(seq, "other", NOW))
         self.assertIsNone(verify(seq, TOKEN, NOW + 61))
         self.assertIsNone(verify(seq.replace(b"pid=7", b"pid=8"), TOKEN, NOW))
@@ -235,122 +221,123 @@ class FormatTest(unittest.TestCase):
 
 class MapTest(unittest.TestCase):
     def run_map(self, payload: dict) -> dict | None:
-        seq = hook.map_cursor_resume(payload, TOKEN, 555, NOW)
+        seq = hook.map_grok_resume(payload, TOKEN, 555, NOW)
         return None if seq is None else verify(seq, TOKEN, NOW)
 
-    def test_session_start(self) -> None:
+    def test_session_start_pascal(self) -> None:
         r = self.run_map(
             {
-                "hook_event_name": "sessionStart",
+                "hook_event_name": "SessionStart",
                 "session_id": "sid-1",
-                "workspace_roots": ["/work/repo"],
+                "cwd": "/work/repo",
             }
         )
         self.assertEqual(
             r,
             {
                 "pid": 555,
-                "argv": ["cursor-agent", "--resume", "sid-1"],
+                "argv": ["grok", "--resume", "sid-1"],
                 "cwd": "/work/repo",
             },
         )
 
-    def test_conversation_id_preferred_on_submit(self) -> None:
+    def test_user_prompt_submit_camel(self) -> None:
         r = self.run_map(
             {
-                "hook_event_name": "beforeSubmitPrompt",
-                "conversation_id": "conv-9",
-                "session_id": "other",
-                "workspace_roots": ["/w"],
+                "hookEventName": "user_prompt_submit",
+                "sessionId": "sid-2",
+                "workspaceRoot": "/work/repo2",
             }
         )
-        assert r is not None
-        self.assertEqual(r["argv"][2], "conv-9")
+        self.assertEqual(
+            r,
+            {
+                "pid": 555,
+                "argv": ["grok", "--resume", "sid-2"],
+                "cwd": "/work/repo2",
+            },
+        )
 
     def test_session_end_clears(self) -> None:
-        self.assertEqual(
-            self.run_map({"hook_event_name": "sessionEnd", "session_id": "s"}),
-            {"pid": 555, "clear": True},
-        )
+        r = self.run_map({"hook_event_name": "SessionEnd", "session_id": "sid-1"})
+        self.assertEqual(r, {"pid": 555, "clear": True})
 
-    def test_no_id_or_other_event_emits_nothing(self) -> None:
-        self.assertIsNone(self.run_map({"hook_event_name": "sessionStart"}))
-        self.assertIsNone(
-            self.run_map({"hook_event_name": "sessionStart", "session_id": " "})
-        )
-        for event in ("stop", "preToolUse", "postToolUse"):
-            self.assertIsNone(
-                self.run_map({"hook_event_name": event, "conversation_id": "c"})
-            )
-
-    def test_relative_workspace_root_falls_back_to_cwd(self) -> None:
+    def test_subagent_session_end_ignored(self) -> None:
         r = self.run_map(
             {
-                "hook_event_name": "sessionStart",
-                "session_id": "s",
-                "workspace_roots": ["rel"],
+                "hook_event_name": "SessionEnd",
+                "session_id": "sid-child",
+                "subagentType": "explore",
             }
         )
-        assert r is not None
-        self.assertEqual(r["cwd"], os.getcwd())
+        self.assertIsNone(r)
 
+    def test_other_events_ignored(self) -> None:
+        self.assertIsNone(self.run_map({"hook_event_name": "Stop", "session_id": "s"}))
+        self.assertIsNone(
+            self.run_map({"hook_event_name": "PreToolUse", "session_id": "s"})
+        )
 
-class MainTest(unittest.TestCase):
-    def run_main(self, payload: dict, env: dict[str, str]) -> bytes | None:
+    def test_missing_session_id_ignored(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GROK_SESSION_ID", None)
+            self.assertIsNone(self.run_map({"hook_event_name": "SessionStart"}))
+
+    def test_main_noop_without_token(self) -> None:
+        written: list[bytes] = []
+        env = dict(os.environ)
+        env.pop("OSC7577_TOKEN", None)
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(
+                hook.sys,
+                "stdin",
+                io.StringIO(
+                    json.dumps(
+                        {
+                            "hook_event_name": "SessionStart",
+                            "session_id": "sid-1",
+                            "cwd": "/work/repo",
+                        }
+                    )
+                ),
+            ),
+            mock.patch.object(hook, "write_to_tty", side_effect=written.append),
+        ):
+            self.assertEqual(hook.main(), 0)
+        self.assertEqual(written, [])
+
+    def test_main_writes_with_token(self) -> None:
         written: list[bytes] = []
         with (
-            mock.patch.dict(os.environ, env, clear=False),
-            mock.patch("sys.stdin", io.StringIO(json.dumps(payload))),
-            mock.patch.object(hook, "write_to_tty", lambda b: written.append(b)),
-            mock.patch.object(hook.time, "time", lambda: NOW),
-            mock.patch.object(hook, "owner_pid", lambda: os.getppid()),
+            mock.patch.dict(os.environ, {"OSC7577_TOKEN": TOKEN}, clear=False),
+            mock.patch.object(hook, "owner_pid", return_value=777),
+            mock.patch.object(hook.time, "time", return_value=NOW),
+            mock.patch.object(
+                hook.sys,
+                "stdin",
+                io.StringIO(
+                    json.dumps(
+                        {
+                            "hook_event_name": "SessionStart",
+                            "session_id": "sid-9",
+                            "cwd": "/work/repo",
+                        }
+                    )
+                ),
+            ),
+            mock.patch.object(hook, "write_to_tty", side_effect=written.append),
         ):
-            if "OSC7577_TOKEN" not in env:
-                os.environ.pop("OSC7577_TOKEN", None)
             self.assertEqual(hook.main(), 0)
-        return b"".join(written) if written else None
-
-    def test_no_token_means_only_7501(self) -> None:
-        out = self.run_main({"hook_event_name": "sessionStart", "session_id": "s"}, {})
-        assert out is not None
-        self.assertIn(b"\x1b]7501;", out)
-        self.assertNotIn(b"7577", out)
-
-    def test_token_adds_verifiable_7577_after_7501(self) -> None:
-        out = self.run_main(
+        self.assertEqual(len(written), 1)
+        self.assertEqual(
+            verify(written[0], TOKEN, NOW),
             {
-                "hook_event_name": "sessionStart",
-                "session_id": "s",
-                "workspace_roots": ["/w"],
+                "pid": 777,
+                "argv": ["grok", "--resume", "sid-9"],
+                "cwd": "/work/repo",
             },
-            {"OSC7577_TOKEN": TOKEN},
         )
-        assert out is not None
-        head, _, tail = out.partition(b"\x1b]7577;")
-        self.assertTrue(head.startswith(b"\x1b]7501;"))
-        r = verify(b"\x1b]7577;" + tail, TOKEN, NOW)
-        assert r is not None
-        self.assertEqual(r["pid"], os.getppid())
-        self.assertEqual(r["argv"], ["cursor-agent", "--resume", "s"])
-
-    def test_session_end_emits_clear_for_both(self) -> None:
-        out = self.run_main(
-            {"hook_event_name": "sessionEnd", "session_id": "s"},
-            {"OSC7577_TOKEN": TOKEN},
-        )
-        assert out is not None
-        self.assertIn(b"state=clear", out)
-        r = verify(b"\x1b]7577;" + out.partition(b"\x1b]7577;")[2], TOKEN, NOW)
-        self.assertEqual(r, {"pid": os.getppid(), "clear": True})
-
-    def test_both_sequences_for_submit(self) -> None:
-        # beforeSubmitPrompt maps to 7501 working plus exactly one 7577 record.
-        out = self.run_main(
-            {"hook_event_name": "beforeSubmitPrompt", "conversation_id": "c"},
-            {"OSC7577_TOKEN": TOKEN},
-        )
-        assert out is not None
-        self.assertEqual(out.count(b"\x1b]7577;"), 1)
 
 
 if __name__ == "__main__":
