@@ -436,6 +436,20 @@ def loop(pid_file: Path) -> int:
     return 0
 
 
+def prune_dead_pid_files(state_dir: Path, keep: Path) -> None:
+    """Remove poller-*.pid files left behind by dead ephemeral tmux servers."""
+    for entry in state_dir.glob("poller-*.pid"):
+        if entry == keep:
+            continue
+        try:
+            pid = int(entry.read_text().strip())
+            os.kill(pid, 0)
+        except (ValueError, ProcessLookupError):
+            entry.unlink(missing_ok=True)
+        except (OSError, PermissionError):
+            pass
+
+
 def ensure() -> int:
     # "none" (or only unknown names): nothing to poll, so start nothing. A
     # running loop sees the same list on its next round, clears what its
@@ -444,6 +458,7 @@ def ensure() -> int:
         return 0
     pid_file = socket_pid_file()
     pid_file.parent.mkdir(parents=True, exist_ok=True)
+    prune_dead_pid_files(pid_file.parent, pid_file)
     while True:
         try:
             descriptor = os.open(pid_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
