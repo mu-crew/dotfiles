@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# crew-init: re-run every installed mu-crew tool's init sequentially and sync pi extensions.
+# Works on NixOS, nix-darwin, nix profile, Home Manager, and npm installs.
+set -u
+
+failed=0
+
+run_step() {
+  local label="$1"
+  shift
+  if ! "$@"; then
+    local rc=$?
+    echo "crew-init: warning: $label failed (exit $rc)" >&2
+    failed=1
+  fi
+}
+
+# 1. Node identity (no-op if already initialized)
+if command -v murmur >/dev/null 2>&1; then
+  run_step "murmur init" murmur init
+fi
+
+# 2. Harness hooks & skills — sequential (shared JSON files, no file lock)
+if command -v mu >/dev/null 2>&1; then
+  run_step "mu init" mu init
+fi
+if command -v muzzle >/dev/null 2>&1; then
+  run_step "muzzle init" muzzle init
+fi
+if command -v museum >/dev/null 2>&1 && [ -f "${MUSEUM_CONFIG:-$HOME/.config/museum/config.toml}" ]; then
+  run_step "museum init" museum init --no-sync
+fi
+
+# 3. Plugin registration with mu (auto-replaces /nix/store hash)
+#    One-time migration from npm/cargo to Nix: run `mule init --replace` once.
+if command -v mule >/dev/null 2>&1; then
+  run_step "mule init" mule init
+fi
+
+# 4. pi extensions:
+#    - Nix: register stable share/pi/<tool> directories (offline, no npm).
+#    - Non-Nix (npm): install any missing @mu-crew/* packages and update.
+if command -v pi >/dev/null 2>&1; then
+  pi_share=""
+  for dir in \
+    /run/current-system/sw/share/pi \
+    "/etc/profiles/per-user/${USER:-$(id -un)}/share/pi" \
+    "$HOME/.nix-profile/share/pi"; do
+    if [ -d "$dir" ]; then
+      pi_share="$dir"
+      break
+    fi
+  done
+
+  installed="$(pi list 2>/dev/null || true)"
+  if [ -n "$pi_share" ]; then
+    for tool in mu mule muzzle museum; do
+      pkg="$pi_share/$tool"
+      [ -d "$pkg" ] || continue
+      if ! grep -qE "^[[:space:]]+${pkg}([[:space:]]|$)" <<< "$installed"; then
+        run_step "pi install $pkg" pi install "$pkg"
+      fi
+    done
+  elif command -v npm >/dev/null 2>&1; then
+    for pkg in npm:@mu-crew/mu npm:@mu-crew/mule npm:@mu-crew/muzzle npm:@mu-crew/museum; do
+      if ! grep -qE "^[[:space:]]+${pkg}(@|[[:space:]]|$)" <<< "$installed"; then
+        run_step "pi install $pkg" pi install "$pkg"
+      fi
+    done
+    run_step "pi update --extensions" pi update --extensions
+  fi
+fi
+
+exit "$failed"

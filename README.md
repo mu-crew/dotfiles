@@ -69,6 +69,7 @@ and bump it when you update `murmur` or `muster`; the tmux and Rex files track t
 | Pi OSC 7577 resume extension | [`pi/osc7577.ts`](pi/osc7577.ts) | [`docs/harnesses.md`](docs/harnesses.md#pi-osc-7577-extension) |
 | Harness hook examples (`mu`, `muzzle`, murmur 2.x) | `claude/`, `codex/`, `grok/`, `muse/` | [`docs/harnesses.md`](docs/harnesses.md#harness-hooks-mu-and-muzzle) |
 | Desktop notifications | [`murmur/on-attention`](murmur/on-attention) | [Notifications](#notifications) |
+| Post-upgrade init runner | [`scripts/crew-init`](scripts/crew-init) | Runs `murmur`/`mu`/`muzzle`/`museum`/`mule` inits + syncs `pi` extensions (Nix `share/pi` or npm) |
 | SSH ControlMaster / mule snippet | [`ssh/mu-crew.conf`](ssh/mu-crew.conf) | [ssh](#ssh) |
 | Test suites | `tests/test.sh` + unit tests | [`docs/tests.md`](docs/tests.md) |
 
